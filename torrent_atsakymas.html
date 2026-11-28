@@ -1,0 +1,26 @@
+<!doctype html><html lang="lt"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ManoTV torrentai</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;background:#07090f;color:#f2f4f8;margin:0;padding:20px;max-width:560px}
+h1{font-size:22px;margin:4px 0 4px}p{color:#9aa3b2;font-size:14px;margin:0 0 10px}
+label{display:block;margin:16px 0 6px;color:#9aa3b2;font-size:14px}
+input,textarea{width:100%;box-sizing:border-box;padding:13px;border-radius:12px;border:1px solid #2a3245;background:#111622;color:#fff;font-size:16px}
+textarea{height:90px}
+button{margin-top:22px;width:100%;padding:15px;border:0;border-radius:12px;background:linear-gradient(90deg,#7c5cff,#22d3ee);color:#fff;font-size:17px;font-weight:600}
+.msg{padding:14px;border-radius:12px;background:#15263a;margin:12px 0;border:1px solid #22d3ee55}
+.or{text-align:center;color:#6b7385;margin:14px 0 0;font-size:13px}
+</style></head><body>
+<h1>ManoTV · Torrentas</h1><p>Įkelkite .torrent failą arba įklijuokite magnet nuorodą – failą pasirinksite televizoriuje.</p>
+<div class="msg">Torrentas „Sintel“ pridėtas ✓ Pasirinkite failą televizoriuje.</div>
+<form method="post" action="/" accept-charset="utf-8" onsubmit="return go(this)">
+<label>.torrent failas</label><input id="f" type="file" accept=".torrent,application/x-bittorrent">
+<input type="hidden" name="torrent_b64" id="b">
+<div class="or">arba</div>
+<label>Magnet nuoroda</label><textarea name="magnet" placeholder="magnet:?xt=urn:btih:..."></textarea>
+<button type="submit">Siųsti į televizorių</button>
+</form>
+<script>
+var ready=false;
+function go(form){var f=document.getElementById('f').files[0];if(!f||ready)return true;
+var r=new FileReader();r.onload=function(){var s=r.result;document.getElementById('b').value=s.substring(s.indexOf(',')+1);ready=true;form.submit();};r.readAsDataURL(f);return false;}
+</script></body></html>
