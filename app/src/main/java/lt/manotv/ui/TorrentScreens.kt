@@ -499,7 +499,7 @@ fun TorrentPlayerScreen(vm: AppViewModel, hash: String, fileIndex: Int) {
         if (barVisible && e == null) {
             TorrentBar(
                 Modifier.align(Alignment.BottomCenter),
-                item, file, vlc, s, seek,
+                item, file, vlc, s, seek, stalled,
             )
         }
         if (tracksOpen) {
@@ -548,6 +548,7 @@ private fun TorrentBar(
     vlc: VlcPlayer,
     s: TorrentEngine.Status?,
     seek: Long?,
+    loading: Boolean,
 ) {
     val len = vlc.length
     val pos = seek ?: vlc.time
@@ -567,7 +568,11 @@ private fun TorrentBar(
                     Txt(file.name.substringBeforeLast('.'), size = 26.sp, weight = FontWeight.Bold)
                     if (item.name != file.name) Txt(item.name, size = 14.sp, color = Col.Dim)
                 }
-                Pill(if (vlc.playing) "TORRENTAS" else "PRISTABDYTA", if (vlc.playing) Col.Accent2 else Col.Gold)
+                when {
+                    loading -> Pill("KRAUNAMA", Col.Accent2)
+                    vlc.playing -> Pill("TORRENTAS", Col.Accent2)
+                    else -> Pill("PRISTABDYTA", Col.Gold)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 12.dp)) {
                 Txt(Fmt.dur(pos), Modifier.width(90.dp), size = 15.sp, color = if (seek != null) Col.Accent2 else Col.Text)

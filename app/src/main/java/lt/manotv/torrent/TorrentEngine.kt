@@ -384,8 +384,15 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
 
         fun prime() {
             setWindow(firstPiece)
-            // Failo galas (MKV/MP4 indeksai)
-            for (p in maxOf(firstPiece, lastPiece - 1)..lastPiece) if (!th.havePiece(p)) th.setPieceDeadline(p, 1500)
+            // Failo pradžia (~16 MB) ir galas (~8 MB – MP4 moov / MKV cues) – kad atkūrimas prasidėtų greitai
+            val head = maxOf(ahead, (16L * 1024 * 1024 / pieceLen).toInt())
+            for (i in 0 until head) {
+                val p = firstPiece + i
+                if (p > lastPiece) break
+                if (!th.havePiece(p)) th.setPieceDeadline(p, 100 + i * 60)
+            }
+            val tail = maxOf(2, (8L * 1024 * 1024 / pieceLen).toInt())
+            for (p in maxOf(firstPiece, lastPiece - tail + 1)..lastPiece) if (!th.havePiece(p)) th.setPieceDeadline(p, 300)
             // Subtitrai
             val fs = ti.files()
             for (sf in subs) {
