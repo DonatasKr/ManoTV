@@ -483,7 +483,7 @@ fun TorrentPlayerScreen(vm: AppViewModel, hash: String, fileIndex: Int) {
             InfoCard(Modifier.align(Alignment.Center)) {
                 Spinner()
                 Txt(
-                    if (stream == null) "Ruošiamas torrentas…" else "Siunčiama…",
+                    if (stream == null) "Ruošiamas torrentas…" else stateLabel(s?.state),
                     Modifier.padding(top = 14.dp), size = 18.sp, weight = FontWeight.SemiBold,
                 )
                 if (s != null) {
@@ -520,6 +520,13 @@ fun TorrentPlayerScreen(vm: AppViewModel, hash: String, fileIndex: Int) {
         delay(80)
         rootFr.tryFocus()
     }
+}
+
+private fun stateLabel(state: String?): String = when (state) {
+    "CHECKING_FILES", "CHECKING_RESUME_DATA" -> "Tikrinami atsisiųsti duomenys…"
+    "DOWNLOADING_METADATA" -> "Gaunama torrento informacija…"
+    "FINISHED", "SEEDING" -> "Atsisiųsta, ruošiamas atkūrimas…"
+    else -> "Ieškoma peer'ų ir siunčiama…"
 }
 
 @Composable

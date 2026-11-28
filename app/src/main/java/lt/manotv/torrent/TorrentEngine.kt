@@ -2,6 +2,9 @@ package lt.manotv.torrent
 
 import android.content.Context
 import android.os.StatFs
+import android.system.Os
+import android.util.Log
+import org.libtorrent4j.AnnounceEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +32,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 
 /** Torrentų variklis: libtorrent4j sesija, failų sąrašas, srautinis atkūrimas per [StreamServer]. */
-class TorrentEngine(ctx: Context, private val prefs: Prefs) {
+class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
 
     data class TFile(val index: Int, val path: String, val name: String, val size: Long) {
         val ext: String get() = name.substringAfterLast('.', "").lowercase()
@@ -54,6 +57,15 @@ class TorrentEngine(ctx: Context, private val prefs: Prefs) {
     companion object {
         val VIDEO = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv", "3gp")
         val SUBS = setOf("srt", "ass", "ssa", "sub", "vtt")
+        val EXTRA_TRACKERS = listOf(
+            "udp://tracker.opentrackr.org:1337/announce",
+            "udp://open.stealth.si:80/announce",
+            "udp://tracker.torrent.eu.org:451/announce",
+            "udp://exodus.desync.com:6969/announce",
+            "udp://open.demonii.com:1337/announce",
+            "udp://tracker.openbittorrent.com:6969/announce",
+            "https://tracker.gbitt.info:443/announce",
+        )
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -192,9 +204,50 @@ class TorrentEngine(ctx: Context, private val prefs: Prefs) {
         }
     }
 
+    private val logListener = object : AlertListener {
+        override fun types(): IntArray = intArrayOf(
+            AlertType.TRACKER_ERROR.swig(), AlertType.TRACKER_REPLY.swig(), AlertType.TRACKER_WARNING.swig(),
+            AlertType.URL_SEED.swig(), AlertType.LISTEN_FAILED.swig(), AlertType.LISTEN_SUCCEEDED.swig(),
+            AlertType.TORRENT_ERROR.swig(), AlertType.FILE_ERROR.swig(), AlertType.DHT_BOOTSTRAP.swig(),
+            AlertType.STATE_CHANGED.swig(), AlertType.ADD_TORRENT.swig(), AlertType.SCRAPE_FAILED.swig(),
+        )
+
+        override fun alert(alert: Alert<*>) {
+            try {
+                Log.w("ManoTV-T", "${alert.type()}: ${alert.message()}")
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    /** libtorrent (OpenSSL) Android'e neranda sistemos sertifikatų – sudedam juos į vieną PEM failą. */
+    private fun setupCaBundle() {
+        try {
+            val out = File(ctx.filesDir, "cacert.pem")
+            if (!out.exists() || out.length() < 1000) {
+                val sb = StringBuilder()
+                for (d in listOf(File("/apex/com.android.conscrypt/cacerts"), File("/system/etc/security/cacerts"))) {
+                    d.listFiles()?.forEach { f ->
+                        try {
+                            val t = f.readText()
+                            val i = t.indexOf("-----BEGIN CERTIFICATE-----")
+                            if (i >= 0) sb.append(t.substring(i)).append('\n')
+                        } catch (_: Exception) {
+                        }
+                    }
+                    if (sb.isNotEmpty()) break
+                }
+                if (sb.isNotEmpty()) out.writeText(sb.toString())
+            }
+            if (out.exists()) Os.setenv("SSL_CERT_FILE", out.absolutePath, true)
+        } catch (_: Throwable) {
+        }
+    }
+
     @Synchronized
     private fun session(): SessionManager {
         session?.let { return it }
+        setupCaBundle()
         val sp = SettingsPack()
             .connectionsLimit(200)
             .activeDownloads(4)
@@ -202,6 +255,7 @@ class TorrentEngine(ctx: Context, private val prefs: Prefs) {
             .uploadRateLimit(uploadLimitBytes())
         val s = SessionManager(false)
         s.addListener(resumeListener)
+        s.addListener(logListener)
         s.start(SessionParams(sp))
         session = s
         return s
@@ -238,7 +292,24 @@ class TorrentEngine(ctx: Context, private val prefs: Prefs) {
         h.unsetFlags(TorrentFlags.AUTO_MANAGED)
         h.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
         h.prioritizeFiles(prios)
+        val have = try {
+            h.trackers().map { it.url() }.toSet()
+        } catch (e: Throwable) {
+            emptySet()
+        }
+        EXTRA_TRACKERS.filter { it !in have }.forEach { url ->
+            try {
+                h.addTracker(AnnounceEntry(url))
+            } catch (_: Throwable) {
+            }
+        }
         h.resume()
+        try {
+            h.forceReannounce()
+            h.forceDHTAnnounce()
+        } catch (_: Throwable) {
+        }
+        Log.w("ManoTV-T", "stream start ${item.name} / ${file.name} state=${h.status().state()} paused=${h.status().flags()}")
         File(metaDir, "${item.hash}.torrent").setLastModified(System.currentTimeMillis())
         val st = Stream(item, file, subs, h, ti)
         st.prime()
