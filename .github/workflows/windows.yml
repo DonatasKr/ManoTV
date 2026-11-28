@@ -40,8 +40,10 @@ jobs:
             $bmp.Save($name)
           }
           $demo = (Resolve-Path windows/ci/demo.m3u).Path
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ManoTV" | Out-Null
+          '{"WinMax":true}' | Set-Content "$env:LOCALAPPDATA\ManoTV\settings.json"
           $p = Start-Process publish\ManoTV.exe -ArgumentList "--add-playlist `"$demo`"" -PassThru
-          Start-Sleep 20
+          Start-Sleep 25
           if ($p.HasExited) { Get-Content "$env:LOCALAPPDATA\ManoTV\log.txt" -ErrorAction SilentlyContinue; throw "ManoTV iseijo: $($p.ExitCode)" }
           Shot "shot-1-kanalai.png"
           Stop-Process $p -Force
@@ -52,7 +54,8 @@ jobs:
           Shot "shot-2-grotuvas.png"
           Stop-Process $p -Force
           Write-Host "--- log ---"
-          Get-Content "$env:LOCALAPPDATA\ManoTV\log.txt" -ErrorAction SilentlyContinue
+          if (Test-Path "$env:LOCALAPPDATA\ManoTV\log.txt") { Copy-Item "$env:LOCALAPPDATA\ManoTV\log.txt" manotv-log.txt } else { "nera log" | Set-Content manotv-log.txt }
+          Get-Content manotv-log.txt
 
       - name: Installer
         shell: pwsh
@@ -74,6 +77,7 @@ jobs:
             out/ManoTV-Setup.exe
             shot-1-kanalai.png
             shot-2-grotuvas.png
+            manotv-log.txt
 
       - name: Upload log on failure
         if: failure()

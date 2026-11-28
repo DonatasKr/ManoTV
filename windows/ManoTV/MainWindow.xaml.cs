@@ -119,10 +119,12 @@ namespace ManoTV
                 try
                 {
                     await Task.Delay(1500);
+                    App.Log("seed: playlists=" + App.Repo.Playlists.Count + " file=" + SeedPlaylist);
                     if (App.Repo.Playlists.Count == 0)
                     {
                         var id = await App.Repo.SavePlaylist(new Playlist { Name = Path.GetFileNameWithoutExtension(SeedPlaylist) }, SeedPlaylist);
-                        await App.Repo.RefreshPlaylist(id);
+                        var ok = await App.Repo.RefreshPlaylist(id);
+                        App.Log("seed: id=" + id + " ok=" + ok + " channels=" + App.Repo.Channels.Count);
                     }
                 }
                 catch (Exception ex)

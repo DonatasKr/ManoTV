@@ -49,7 +49,11 @@ namespace ManoTV
             else a();
         }
 
-        public void ShowToast(string msg) => Post(() => Toast?.Invoke(msg));
+        public void ShowToast(string msg)
+        {
+            App.Log("toast: " + msg);
+            Post(() => Toast?.Invoke(msg));
+        }
 
         void SetBusy(string b)
         {
