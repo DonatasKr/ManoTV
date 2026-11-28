@@ -174,7 +174,7 @@ button{margin-top:22px;width:100%;padding:15px;border:0;border-radius:12px;backg
 <h1>ManoTV · Torrentas</h1><p>Įkelkite .torrent failą arba įklijuokite magnet nuorodą – failą pasirinksite televizoriuje.</p>
 %MSG%
 <form method="post" action="/" accept-charset="utf-8" onsubmit="return go(this)">
-<label>.torrent failas</label><input id="f" type="file" accept=".torrent,application/x-bittorrent">
+<label>.torrent failas</label><input id="f" type="file">
 <input type="hidden" name="torrent_b64" id="b">
 <div class="or">arba</div>
 <label>Magnet nuoroda</label><textarea name="magnet" placeholder="magnet:?xt=urn:btih:..."></textarea>
@@ -203,7 +203,7 @@ button{margin-top:22px;width:100%;padding:15px;border:0;border-radius:12px;backg
 <label>Pavadinimas</label><input name="name" placeholder="Mano IPTV">
 <label>M3U / M3U8 nuoroda</label><input name="url" inputmode="url" placeholder="http://...">
 <div class="or">arba</div>
-<label>M3U failas iš telefono</label><input id="f" type="file" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,application/x-mpegurl">
+<label>M3U failas iš telefono</label><input id="f" type="file">
 <input type="hidden" name="content" id="c">
 <label>EPG (XMLTV) nuoroda – neprivaloma</label><input name="epg" inputmode="url" placeholder="http://.../epg.xml.gz">
 <label>User-Agent – neprivaloma</label><input name="ua" placeholder="pvz. VLC/3.0.20">
