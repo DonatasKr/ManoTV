@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import org.tukaani.xz.XZInputStream
 
 object Http {
     const val DEFAULT_UA = "VLC/3.0.20 LibVLC/3.0.20"
@@ -43,13 +44,25 @@ object Http {
         if (dest.length() == 0L) throw IOException("Tuščias failas")
     }
 
-    /** Atidaro failą, automatiškai atpažindamas gzip. */
+    /** Atidaro failą, automatiškai atpažindamas gzip ir xz. */
     fun openMaybeGzip(f: File): InputStream {
         val bis = BufferedInputStream(FileInputStream(f), 64 * 1024)
-        bis.mark(4)
-        val b1 = bis.read()
-        val b2 = bis.read()
+        bis.mark(8)
+        val h = ByteArray(6)
+        var n = 0
+        while (n < 6) {
+            val r = bis.read(h, n, 6 - n)
+            if (r <= 0) break
+            n += r
+        }
         bis.reset()
-        return if (b1 == 0x1f && b2 == 0x8b) BufferedInputStream(GZIPInputStream(bis, 64 * 1024), 64 * 1024) else bis
+        val b = { i: Int -> h[i].toInt() and 0xff }
+        return when {
+            n >= 2 && b(0) == 0x1f && b(1) == 0x8b ->
+                BufferedInputStream(GZIPInputStream(bis, 64 * 1024), 64 * 1024)
+            n >= 6 && b(0) == 0xfd && b(1) == 0x37 && b(2) == 0x7a && b(3) == 0x58 && b(4) == 0x5a && b(5) == 0x00 ->
+                BufferedInputStream(XZInputStream(bis), 64 * 1024)
+            else -> bis
+        }
     }
 }
