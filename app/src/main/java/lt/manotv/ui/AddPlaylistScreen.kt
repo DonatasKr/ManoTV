@@ -105,7 +105,7 @@ fun AddPlaylistScreen(vm: AppViewModel, editId: Long?) {
                 else -> "Įveskite M3U nuorodą arba pasirinkite failą."
             }
         }
-        port = server.start(scope) ?: 0
+        server.start(scope) { port = it ?: 0 }
         onDispose { server.stop() }
     }
 

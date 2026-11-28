@@ -2,7 +2,11 @@ name: Build APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -21,8 +25,18 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ManoTV.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: ManoTV-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: ManoTV.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: ManoTV build ${{ github.run_number }}
+          body: "Automatinis build iš ${{ github.sha }}"
+          files: ManoTV.apk
+          make_latest: true

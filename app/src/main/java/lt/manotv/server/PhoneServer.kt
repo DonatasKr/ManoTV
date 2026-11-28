@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -20,26 +21,35 @@ import java.net.URLDecoder
 class PhoneServer(private val onSubmit: suspend (Map<String, String>) -> String) {
     private var server: ServerSocket? = null
 
-    fun start(scope: CoroutineScope): Int? {
-        for (p in listOf(8080, 8081, 8888, 9090, 18080)) {
-            try {
-                server = ServerSocket(p)
-                break
-            } catch (_: IOException) {
-            }
-        }
-        val s = server ?: return null
+    /** Paleidžia serverį fone; [onPort] gauna prievadą (arba null, jei nepavyko). */
+    fun start(scope: CoroutineScope, onPort: (Int?) -> Unit) {
         scope.launch(Dispatchers.IO) {
-            while (isActive) {
-                val sock = try {
-                    s.accept()
-                } catch (e: IOException) {
+            for (p in listOf(8080, 8081, 8888, 9090, 18080)) {
+                try {
+                    server = ServerSocket(p)
                     break
+                } catch (_: IOException) {
                 }
-                launch { handle(sock) }
+            }
+            val s = server
+            withContext(Dispatchers.Main) { onPort(s?.localPort) }
+            if (s == null) return@launch
+            try {
+                while (isActive) {
+                    val sock = try {
+                        s.accept()
+                    } catch (e: IOException) {
+                        break
+                    }
+                    launch { handle(sock) }
+                }
+            } finally {
+                try {
+                    s.close()
+                } catch (_: Exception) {
+                }
             }
         }
-        return s.localPort
     }
 
     fun stop() {
