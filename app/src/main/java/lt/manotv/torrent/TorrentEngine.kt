@@ -31,7 +31,6 @@ import org.libtorrent4j.alerts.TrackerAlert
 import org.libtorrent4j.alerts.TrackerErrorAlert
 import org.libtorrent4j.alerts.TrackerReplyAlert
 import org.libtorrent4j.alerts.TrackerWarningAlert
-import org.libtorrent4j.swig.alert as SwigAlert
 import org.libtorrent4j.swig.settings_pack
 import java.io.File
 import java.io.IOException
@@ -299,15 +298,6 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val s = SessionManager(false)
         s.addListener(alertListener)
         s.start(SessionParams(sp))
-        // Diagnostikai: sesijos ir torrentų žurnalas (be peer/DHT triukšmo)
-        try {
-            val noisy = SwigAlert.peer_log_notification.or_(SwigAlert.dht_log_notification)
-                .or_(SwigAlert.picker_log_notification).or_(SwigAlert.port_mapping_log_notification)
-            val mask = SwigAlert.all_categories.and_(noisy.inv())
-            s.applySettings(SettingsPack().setInteger(settings_pack.int_types.alert_mask.swigValue(), mask.to_int()))
-        } catch (e: Throwable) {
-            Log.w(TAG, "alert mask: $e")
-        }
         session = s
         return s
     }
@@ -355,6 +345,19 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val st = Stream(item, file, subs, h, ti, aheadB, behindB)
         st.prime()
 
+        // libtorrent 2.1 TorrentInfo nebeturi trackerių – pridedam juos iš .torrent failo patys
+        try {
+            val have = h.trackers().map { it.url() }.toSet()
+            Bencode.trackers(File(metaDir, "${item.hash}.torrent").readBytes())
+                .filter { it.first !in have }
+                .forEach { (url, tier) ->
+                    val ae = AnnounceEntry(url)
+                    ae.tier(tier.coerceIn(0, 200).toShort())
+                    h.addTracker(ae)
+                }
+        } catch (e: Throwable) {
+            Log.w(TAG, "trackers from file: $e")
+        }
         if (!ti.isPrivate) {
             val have = try {
                 h.trackers().map { it.url() }.toSet()
