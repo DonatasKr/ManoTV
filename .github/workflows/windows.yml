@@ -1,0 +1,91 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish windows/ManoTV/ManoTV.csproj -c Release -r win-x64 --self-contained true -o publish -p:Version=1.0.${{ github.run_number }} 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem publish | Select-Object -First 40 Name, Length
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save($name)
+          }
+          $demo = (Resolve-Path windows/ci/demo.m3u).Path
+          $p = Start-Process publish\ManoTV.exe -ArgumentList "--add-playlist `"$demo`"" -PassThru
+          Start-Sleep 20
+          if ($p.HasExited) { Get-Content "$env:LOCALAPPDATA\ManoTV\log.txt" -ErrorAction SilentlyContinue; throw "ManoTV iseijo: $($p.ExitCode)" }
+          Shot "shot-1-kanalai.png"
+          Stop-Process $p -Force
+          Start-Sleep 2
+          $p = Start-Process publish\ManoTV.exe -ArgumentList "--play-first" -PassThru
+          Start-Sleep 25
+          if ($p.HasExited) { Get-Content "$env:LOCALAPPDATA\ManoTV\log.txt" -ErrorAction SilentlyContinue; throw "ManoTV iseijo (grotuvas): $($p.ExitCode)" }
+          Shot "shot-2-grotuvas.png"
+          Stop-Process $p -Force
+          Write-Host "--- log ---"
+          Get-Content "$env:LOCALAPPDATA\ManoTV\log.txt" -ErrorAction SilentlyContinue
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DMyAppVersion=1.0.${{ github.run_number }}" windows\installer\ManoTV.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem out
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: win-${{ github.run_number }}
+          name: ManoTV Windows ${{ github.run_number }}
+          make_latest: false
+          files: |
+            out/ManoTV-Setup.exe
+            shot-1-kanalai.png
+            shot-2-grotuvas.png
+
+      - name: Upload log on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          git config user.name "ci"
+          git config user.email "ci@users.noreply.github.com"
+          git fetch origin ci-logs 2>$null
+          git checkout -B ci-logs
+          git rm -r -q --cached . 2>$null
+          Copy-Item build.log ci-build.log -ErrorAction SilentlyContinue
+          Get-ChildItem *.png | ForEach-Object { git add -f $_.Name }
+          git add -f ci-build.log 2>$null
+          git commit -m "ci log ${{ github.run_number }}" 2>$null
+          git push -f origin ci-logs

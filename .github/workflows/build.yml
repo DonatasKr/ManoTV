@@ -7,6 +7,8 @@ on:
       - 'demo/**'
       - '.github/workflows/screenshots.yml'
       - 'README.md'
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 permissions:
