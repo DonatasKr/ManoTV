@@ -31,6 +31,7 @@ import org.libtorrent4j.alerts.TrackerAlert
 import org.libtorrent4j.alerts.TrackerErrorAlert
 import org.libtorrent4j.alerts.TrackerReplyAlert
 import org.libtorrent4j.alerts.TrackerWarningAlert
+import org.libtorrent4j.swig.alert as SwigAlert
 import org.libtorrent4j.swig.settings_pack
 import java.io.File
 import java.io.IOException
@@ -67,6 +68,9 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
 
     companion object {
         const val TAG = "ManoTV-T"
+        private val LOG_KEYS = listOf("announce", "tracker", "listen", "route", "endpoint", "socket", "error", "fail", "http")
+        private val PASSKEY = Regex("(passkey=|/)([0-9a-f]{24,})", RegexOption.IGNORE_CASE)
+        fun hidePasskey(s: String): String = PASSKEY.replace(s) { it.groupValues[1] + "***" }
         private const val MB = 1024L * 1024
         val VIDEO = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv", "3gp")
         val SUBS = setOf("srt", "ass", "ssa", "sub", "vtt")
@@ -215,11 +219,19 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
             AlertType.URL_SEED.swig(), AlertType.LISTEN_FAILED.swig(), AlertType.LISTEN_SUCCEEDED.swig(),
             AlertType.TORRENT_ERROR.swig(), AlertType.FILE_ERROR.swig(), AlertType.DHT_BOOTSTRAP.swig(),
             AlertType.STATE_CHANGED.swig(), AlertType.ADD_TORRENT.swig(), AlertType.SCRAPE_FAILED.swig(),
+            AlertType.TRACKER_ANNOUNCE.swig(), AlertType.LOG.swig(), AlertType.TORRENT_LOG.swig(),
         )
 
         override fun alert(alert: Alert<*>) {
             try {
-                Log.w(TAG, "${alert.type()}: ${alert.message()}")
+                val t = alert.type()
+                val msg = alert.message()
+                if (t == AlertType.LOG || t == AlertType.TORRENT_LOG) {
+                    val l = msg.lowercase()
+                    if (LOG_KEYS.any { it in l }) Log.w(TAG, "$t: ${hidePasskey(msg)}")
+                } else {
+                    Log.w(TAG, "$t: ${hidePasskey(msg)}")
+                }
             } catch (_: Throwable) {
             }
             try {
@@ -238,6 +250,7 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
             "trackeris"
         }
         val msg = when (a) {
+            is org.libtorrent4j.alerts.TrackerAnnounceAlert -> if (trackerMsgs.containsKey(host)) return else "siunčiama užklausa…"
             is TrackerReplyAlert -> "atsakė, ${a.numPeers()} peer'ų"
             is TrackerErrorAlert -> "klaida – " + a.errorMessage().ifBlank { a.error().message ?: "?" }
             is TrackerWarningAlert -> "įspėjimas – " + a.warningMessage()
@@ -286,6 +299,15 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val s = SessionManager(false)
         s.addListener(alertListener)
         s.start(SessionParams(sp))
+        // Diagnostikai: sesijos ir torrentų žurnalas (be peer/DHT triukšmo)
+        try {
+            val noisy = SwigAlert.peer_log_notification.or_(SwigAlert.dht_log_notification)
+                .or_(SwigAlert.picker_log_notification).or_(SwigAlert.port_mapping_log_notification)
+            val mask = SwigAlert.all_categories.and_(noisy.inv())
+            s.applySettings(SettingsPack().setInteger(settings_pack.int_types.alert_mask.swigValue(), mask.to_int()))
+        } catch (e: Throwable) {
+            Log.w(TAG, "alert mask: $e")
+        }
         session = s
         return s
     }
@@ -353,6 +375,11 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
                 h.forceDHTAnnounce()
             } catch (_: Throwable) {
             }
+        }
+        try {
+            Log.w(TAG, "trackers: " + h.trackers().joinToString(" | ") { hidePasskey(it.url()) + " tier=" + it.tier() })
+        } catch (e: Throwable) {
+            Log.w(TAG, "trackers: $e")
         }
         Log.w(TAG, "stream start ${item.name} / ${file.name} private=${ti.isPrivate} free=${free / MB}MB ahead=${aheadB / MB}MB behind=${behindB / MB}MB")
         File(metaDir, "${item.hash}.torrent").setLastModified(System.currentTimeMillis())
