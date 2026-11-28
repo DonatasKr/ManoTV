@@ -61,7 +61,12 @@ fun AppRoot(vm: AppViewModel) {
     ) {
         if (!loaded) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt("ManoTV", size = 40.sp, weight = FontWeight.Bold, color = Col.Accent)
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(lt.manotv.R.drawable.logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(120.dp),
+                )
+                Txt("ManoTV", Modifier.padding(top = 16.dp), size = 34.sp, weight = FontWeight.Bold)
                 Spinner(Modifier.padding(top = 24.dp))
             }
         } else {

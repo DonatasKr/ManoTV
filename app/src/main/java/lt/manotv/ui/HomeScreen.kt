@@ -2,6 +2,11 @@ package lt.manotv.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Image
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import lt.manotv.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +67,13 @@ private val RAIL = 76.dp
 @Composable
 fun HomeScreen(vm: AppViewModel) {
     BackHandler(enabled = vm.tab != Tab.TV) { vm.tab = Tab.TV }
+    var railFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    // Pasirinkus skiltį – fokusas į turinį, kad meniu susiskleistų
+    LaunchedEffect(vm.tab) {
+        delay(250)
+        if (railFocused) focusManager.moveFocus(FocusDirection.Right)
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -80,12 +92,12 @@ fun HomeScreen(vm: AppViewModel) {
                 Tab.SETTINGS -> SettingsTab(vm)
             }
         }
-        NavRail(vm)
+        NavRail(vm) { railFocused = it }
     }
 }
 
 @Composable
-private fun NavRail(vm: AppViewModel) {
+private fun NavRail(vm: AppViewModel, onFocus: (Boolean) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val w by animateDpAsState(if (expanded) 230.dp else RAIL, label = "rail")
     Column(
@@ -96,16 +108,29 @@ private fun NavRail(vm: AppViewModel) {
                 if (expanded) Brush.horizontalGradient(0.75f to Color(0xF20B0F1A), 1f to Color(0x000B0F1A))
                 else Brush.horizontalGradient(listOf(Color(0xFF0B0F1A), Color(0xFF0B0F1A)))
             )
-            .onFocusChanged { expanded = it.hasFocus }
+            .onFocusChanged {
+                expanded = it.hasFocus
+                onFocus(it.hasFocus)
+            }
             .padding(vertical = 28.dp, horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
+        Row(
             Modifier
-                .padding(start = 6.dp, bottom = 26.dp)
-                .height(32.dp)
+                .padding(start = 4.dp, bottom = 24.dp)
+                .height(44.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Txt(if (expanded) "ManoTV" else "M", size = 24.sp, weight = FontWeight.Bold, color = Col.Accent)
+            Image(
+                painter = painterResource(R.drawable.logo),
+                contentDescription = null,
+                modifier = Modifier.size(44.dp),
+            )
+            if (expanded) {
+                Spacer(Modifier.width(12.dp))
+                Txt("Mano", size = 22.sp, weight = FontWeight.Bold)
+                Txt("TV", size = 22.sp, weight = FontWeight.Bold, color = Col.Accent2)
+            }
         }
         RailItem(Icons.Filled.Home, "TV kanalai", vm.tab == Tab.TV, expanded) { vm.tab = Tab.TV }
         RailItem(Icons.Filled.DateRange, "TV programa", vm.tab == Tab.GUIDE, expanded) { vm.tab = Tab.GUIDE }

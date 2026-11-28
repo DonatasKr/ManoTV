@@ -156,8 +156,15 @@ fun TorrentsTab(vm: AppViewModel) {
         Spacer(Modifier.width(32.dp))
         Column(Modifier.weight(1f)) {
             if (items.isEmpty()) {
-                Txt("Dar nėra torrentų", Modifier.padding(top = 60.dp), size = 22.sp, weight = FontWeight.SemiBold)
-                Txt("Įkelkite torrentą telefonu – jis atsiras čia.", Modifier.padding(top = 6.dp), size = 15.sp, color = Col.Dim)
+                FocusCard(onClick = {}, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), scale = 1.01f) {
+                    Column(Modifier.padding(24.dp)) {
+                        Txt("Dar nėra torrentų", size = 22.sp, weight = FontWeight.SemiBold)
+                        Txt(
+                            "Telefonu nuskenuokite QR kodą kairėje ir įkelkite .torrent failą arba magnet nuorodą – jis atsiras čia.",
+                            Modifier.padding(top = 6.dp), size = 15.sp, color = Col.Dim, maxLines = 3,
+                        )
+                    }
+                }
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
