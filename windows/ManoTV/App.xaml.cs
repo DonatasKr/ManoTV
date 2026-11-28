@@ -25,12 +25,9 @@ namespace ManoTV
             {
                 Log("LibVLC: " + ex);
             }
-            var ctx = SynchronizationContext.Current;
+            var ctx = new DispatcherSynchronizationContext(Dispatcher);
             Repo = new Repository(ctx);
             Torrents = new TorrentEngine(ctx);
-            var w = new MainWindow();
-            MainWindow = w;
-            w.Show();
             var args = e.Args ?? new string[0];
             var files = new System.Collections.Generic.List<string>();
             for (int i = 0; i < args.Length; i++)
@@ -39,6 +36,10 @@ namespace ManoTV
                 else if (args[i] == "--play-first") ManoTV.MainWindow.PlayFirst = true;
                 else files.Add(args[i]);
             }
+            Log("start " + string.Join(" ", args));
+            var w = new MainWindow();
+            MainWindow = w;
+            w.Show();
             if (files.Count > 0) w.OpenArgs(files.ToArray());
         }
 
