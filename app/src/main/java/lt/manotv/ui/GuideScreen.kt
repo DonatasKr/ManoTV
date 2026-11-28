@@ -160,7 +160,9 @@ fun ProgrammeList(
             Spacer(Modifier.width(12.dp))
             if (ch.hasArchive) Pill("ARCHYVAS ${ch.catchupDays} D.", Col.Archive)
         }
+        val dayState = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, days.indexOf(0) - 2))
         LazyRow(
+            state = dayState,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp),
         ) {

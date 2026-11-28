@@ -56,6 +56,10 @@ class PlayerController(ctx: Context, private val vm: AppViewModel, private val s
     private var stoppedByLifecycle = false
 
     init {
+        // Subtitrai pagal nutylėjimą išjungti
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING

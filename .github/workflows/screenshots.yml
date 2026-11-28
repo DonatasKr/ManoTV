@@ -31,6 +31,8 @@ jobs:
         run: |
           pip install --quiet pillow
           python3 demo/make_demo.py
+          cd demo/www && nohup python3 -m http.server 8000 > /tmp/http.log 2>&1 &
+          sleep 2 && curl -sI http://127.0.0.1:8000/playlist.m3u | head -1
 
       - name: Enable KVM
         run: |
@@ -40,6 +42,8 @@ jobs:
 
       - name: Run on Android TV emulator
         uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 25
+        continue-on-error: true
         with:
           api-level: 30
           target: android-tv
@@ -47,7 +51,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash demo/shots.sh
+          script: timeout 900 bash demo/shots.sh
 
       - name: Push screenshots
         if: always()
