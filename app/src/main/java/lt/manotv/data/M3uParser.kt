@@ -147,7 +147,10 @@ object M3uParser {
                         if (mode.isEmpty() && d > 0) mode = "auto"
                         val name = infName.ifEmpty { a["tvg-name"] ?: "" }
                             .ifEmpty { url.substringAfterLast('/') }
-                        val group = (a["group-title"] ?: extGrp ?: "").substringBefore(';').trim()
+                        // Kai kurie tiekėjai group-title rašo tik numerį, o tikrą pavadinimą – #EXTGRP
+                        val gt = (a["group-title"] ?: "").substringBefore(';').trim()
+                        val eg = extGrp?.trim().orEmpty()
+                        val group = if (eg.isNotEmpty() && (gt.isEmpty() || gt.all { it.isDigit() })) eg else gt.ifEmpty { eg }
                         out.add(
                             ParsedChannel(
                                 name = name,

@@ -13,9 +13,17 @@ object Catchup {
 
     fun isXtream(url: String): Boolean = xcRe.matches(url.substringBefore('?'))
 
+    /** Flussonic tipo nuorodos: .../kanalas/index.m3u8, video.m3u8, mono.m3u8, mpegts */
+    fun isFlussonic(url: String): Boolean =
+        Regex("""^https?://[^/]+/.+/(index|video|mono|playlist)?(\.m3u8|mpegts)(\?.*)?$""").matches(url)
+
     /** "auto" paverčia konkrečiu režimu pagal nuorodos formą. */
     fun resolveMode(mode: String, url: String, source: String): String = when (mode) {
-        "auto" -> if (isXtream(url)) "xc" else "shift"
+        "auto" -> when {
+            isXtream(url) -> "xc"
+            isFlussonic(url) -> "flussonic"
+            else -> "shift"
+        }
         "default", "append" -> if (source.isBlank()) "shift" else mode
         else -> mode
     }

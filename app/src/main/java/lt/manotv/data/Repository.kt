@@ -20,6 +20,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
+private val ADULT = Regex("(?i)(xxx|adult|18\\+|porn|erotic|эрот|взросл|для взрослых)")
+
 class Repository(private val ctx: Context) {
     val db = Db(ctx)
     val prefs = Prefs(ctx)
@@ -190,6 +192,11 @@ class Repository(private val ctx: Context) {
             if (parsed.channels.isEmpty()) throw IOException("grojaraštyje nerasta kanalų")
             val rows = parsed.channels.map { resolve(it, p) }
             db.replaceChannels(p.id, rows)
+            // Suaugusiųjų grupės pirmą kartą automatiškai paslepiamos ir užrakinamos
+            val gp = db.groupPrefs()
+            rows.map { it.group }.distinct()
+                .filter { ADULT.containsMatchIn(it) && gp[it] == null }
+                .forEach { db.setGroupPref(it, true, true) }
             val epgUrl = if (p.epgUrl.isBlank()) parsed.epgUrls.joinToString(",") else p.epgUrl
             db.savePlaylist(
                 p.copy(updated = System.currentTimeMillis(), channelCount = rows.size, lastError = "", epgUrl = epgUrl)
