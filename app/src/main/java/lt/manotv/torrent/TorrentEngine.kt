@@ -244,7 +244,7 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val hash = a.handle().infoHash().toHex()
         if (active?.item?.hash != hash) return
         val host = try {
-            java.net.URI(a.trackerUrl()).host ?: "trackeris"
+            TrackerProxy.realHost(a.trackerUrl()) ?: java.net.URI(a.trackerUrl()).host ?: "trackeris"
         } catch (e: Exception) {
             "trackeris"
         }
@@ -345,31 +345,28 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val st = Stream(item, file, subs, h, ti, aheadB, behindB)
         st.prime()
 
-        // libtorrent 2.1 TorrentInfo nebeturi trackerių – pridedam juos iš .torrent failo patys
+        // libtorrent 2.1 TorrentInfo nebeturi trackerių – imam juos iš .torrent failo patys.
+        // HTTPS trackeriai aptarnaujami per vietinį tarpininką (Android TLS), nes libtorrent OpenSSL jų nepasiekia.
         try {
-            val have = h.trackers().map { it.url() }.toSet()
-            Bencode.trackers(File(metaDir, "${item.hash}.torrent").readBytes())
-                .filter { it.first !in have }
-                .forEach { (url, tier) ->
-                    val ae = AnnounceEntry(url)
-                    ae.tier(tier.coerceIn(0, 200).toShort())
-                    h.addTracker(ae)
-                }
+            val list = ArrayList<Pair<String, Int>>()
+            try {
+                h.trackers().forEach { list.add(it.url() to it.tier()) }
+            } catch (_: Throwable) {
+            }
+            Bencode.trackers(File(metaDir, "${item.hash}.torrent").readBytes()).forEach { t ->
+                if (list.none { it.first == t.first }) list.add(t)
+            }
+            if (!ti.isPrivate) {
+                val maxTier = (list.maxOfOrNull { it.second } ?: -1) + 1
+                EXTRA_TRACKERS.filter { u -> list.none { it.first == u } }.forEach { list.add(it to maxTier) }
+            }
+            val entries = list.map { (url, tier) ->
+                val u = if (url.startsWith("https://", ignoreCase = true)) TrackerProxy.wrap(url) else url
+                AnnounceEntry(u).also { it.tier(tier.coerceIn(0, 200).toShort()) }
+            }
+            h.replaceTrackers(entries)
         } catch (e: Throwable) {
-            Log.w(TAG, "trackers from file: $e")
-        }
-        if (!ti.isPrivate) {
-            val have = try {
-                h.trackers().map { it.url() }.toSet()
-            } catch (e: Throwable) {
-                emptySet()
-            }
-            EXTRA_TRACKERS.filter { it !in have }.forEach { url ->
-                try {
-                    h.addTracker(AnnounceEntry(url))
-                } catch (_: Throwable) {
-                }
-            }
+            Log.w(TAG, "trackers: $e")
         }
         h.resume()
         if (!ti.isPrivate) {
