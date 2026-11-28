@@ -70,10 +70,11 @@ fun AppRoot(vm: AppViewModel) {
                 is Screen.Player -> key(s.token) { PlayerScreen(vm, s.channel, s.archiveStart) }
                 is Screen.AddPlaylist -> AddPlaylistScreen(vm, s.editId)
                 is Screen.Manage -> ManageScreen(vm)
+                is Screen.TorrentPlayer -> key(s.token) { TorrentPlayerScreen(vm, s.hash, s.fileIndex) }
             }
         }
         val b = busy
-        if (b != null && vm.screen !is Screen.Player) {
+        if (b != null && vm.screen !is Screen.Player && vm.screen !is Screen.TorrentPlayer) {
             Row(
                 Modifier
                     .align(Alignment.TopEnd)

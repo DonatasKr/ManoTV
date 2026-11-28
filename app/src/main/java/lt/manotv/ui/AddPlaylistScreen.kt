@@ -81,7 +81,7 @@ fun AddPlaylistScreen(vm: AppViewModel, editId: Long?) {
     val ip = remember { Net.localIp() }
     var port by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
-        val server = PhoneServer { f ->
+        val server = PhoneServer(PhoneServer.Mode.PLAYLIST) { f ->
             val n = f["name"].orEmpty().trim()
             val u = f["url"].orEmpty().trim()
             val e = f["epg"].orEmpty().trim()

@@ -54,6 +54,26 @@ object TimeFmt {
     }
 }
 
+object Fmt {
+    fun size(b: Long): String = when {
+        b < 0 -> "?"
+        b < 1024 -> "$b B"
+        b < 1024L * 1024 -> "${b / 1024} KB"
+        b < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
+        else -> String.format(Locale.US, "%.2f GB", b / 1073741824.0)
+    }
+
+    fun rate(bps: Int): String = if (bps < 1024 * 1024) "${bps / 1024} KB/s" else String.format(Locale.US, "%.1f MB/s", bps / 1048576.0)
+
+    fun dur(ms: Long): String {
+        val t = ms / 1000
+        val h = t / 3600
+        val m = (t % 3600) / 60
+        val s = t % 60
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%d:%02d", m, s)
+    }
+}
+
 object Net {
     fun localIp(): String? = try {
         val all = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()

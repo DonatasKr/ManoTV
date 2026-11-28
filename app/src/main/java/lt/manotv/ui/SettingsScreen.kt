@@ -37,8 +37,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import lt.manotv.BuildConfig
+import lt.manotv.util.Fmt
 import lt.manotv.data.Channel
 import lt.manotv.data.GroupInfo
 import lt.manotv.data.Playlist
@@ -49,6 +54,13 @@ private fun unlockLabel(m: Int) = when (m) {
     0 -> "Kiekvieną kartą"
     -1 -> "Iki programėlės uždarymo"
     else -> if (m < 60) "$m min." else "${m / 60} val."
+}
+
+private val uploadOptions = listOf(0, 500, 100, 20)
+private fun uploadLabel(kb: Int) = when (kb) {
+    0 -> "Neribotas"
+    20 -> "Minimalus (20 KB/s)"
+    else -> "Iki $kb KB/s"
 }
 
 private val offsets = listOf(-180, -120, -60, -30, 0, 30, 60, 120, 180)
@@ -96,6 +108,14 @@ fun SettingsTab(vm: AppViewModel) {
     var extraEpg by remember { mutableStateOf(p.epgExtra) }
     var plMenu by remember { mutableStateOf<Playlist?>(null) }
     var pinMenu by remember { mutableStateOf(false) }
+    var tUpload by remember { mutableIntStateOf(p.torrentUploadKb) }
+    var tSeed by remember { mutableStateOf(p.torrentSeedAfter) }
+    var tLock by remember { mutableStateOf(p.lockTorrents) }
+    var tUsed by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        tUsed = withContext(Dispatchers.IO) { "Užimta: " + Fmt.size(vm.torrents.usedBytes()) }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 32.dp, end = 48.dp, top = 28.dp, bottom = 48.dp),
@@ -168,6 +188,37 @@ fun SettingsTab(vm: AppViewModel) {
                 vm.ensurePin {
                     hasPin = true
                     unlockMin = unlockOptions.nextAfter(unlockMin).also { p.unlockMinutes = it }
+                }
+            }
+        }
+
+        item { SectionTitle("Torrentai") }
+        item {
+            SettingRow("Dalinimasis (upload)", uploadLabel(tUpload)) {
+                tUpload = uploadOptions.nextAfter(tUpload).also { p.torrentUploadKb = it }
+                vm.torrents.applySettings()
+            }
+        }
+        item {
+            ToggleRow("Baigus žiūrėti toliau dalinti", tSeed, "Išjungus – torrentas sustabdomas išėjus iš grotuvo") {
+                tSeed = !tSeed
+                p.torrentSeedAfter = tSeed
+            }
+        }
+        item {
+            ToggleRow("Torrentų skiltis tik su PIN", tLock, "Kad vaikai negalėtų paleisti torrentų") {
+                vm.ensurePin {
+                    hasPin = true
+                    tLock = !tLock
+                    p.lockTorrents = tLock
+                }
+            }
+        }
+        item {
+            SettingRow("Išvalyti atsisiųstus torrentų duomenis", tUsed) {
+                scope.launch {
+                    vm.torrents.clearAllData()
+                    tUsed = "Išvalyta"
                 }
             }
         }

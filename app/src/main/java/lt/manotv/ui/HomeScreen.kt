@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +76,7 @@ fun HomeScreen(vm: AppViewModel) {
                 Tab.TV -> ChannelsTab(vm)
                 Tab.GUIDE -> GuideTab(vm)
                 Tab.SEARCH -> SearchTab(vm)
+                Tab.TORRENTS -> TorrentsTab(vm)
                 Tab.SETTINGS -> SettingsTab(vm)
             }
         }
@@ -108,6 +110,7 @@ private fun NavRail(vm: AppViewModel) {
         RailItem(Icons.Filled.Home, "TV kanalai", vm.tab == Tab.TV, expanded) { vm.tab = Tab.TV }
         RailItem(Icons.Filled.DateRange, "TV programa", vm.tab == Tab.GUIDE, expanded) { vm.tab = Tab.GUIDE }
         RailItem(Icons.Filled.Search, "Paieška", vm.tab == Tab.SEARCH, expanded) { vm.tab = Tab.SEARCH }
+        RailItem(Icons.Filled.Share, "Torrentai", vm.tab == Tab.TORRENTS, expanded) { vm.openTorrents() }
         RailItem(Icons.Filled.Settings, "Nustatymai", vm.tab == Tab.SETTINGS, expanded) { vm.openSettings() }
     }
 }

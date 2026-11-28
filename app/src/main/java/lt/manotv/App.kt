@@ -5,10 +5,13 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import lt.manotv.data.Http
 import lt.manotv.data.Repository
+import lt.manotv.torrent.TorrentEngine
 
 class App : Application(), ImageLoaderFactory {
     lateinit var repo: Repository
         private set
+
+    val torrents: TorrentEngine by lazy { TorrentEngine(this, repo.prefs) }
 
     override fun onCreate() {
         super.onCreate()

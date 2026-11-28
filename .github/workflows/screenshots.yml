@@ -11,7 +11,7 @@ permissions:
 jobs:
   shots:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +31,9 @@ jobs:
         run: |
           pip install --quiet pillow
           python3 demo/make_demo.py
+          curl -sSL --retry 3 https://webtorrent.io/torrents/sintel.torrent -o demo/sintel.torrent
+          base64 -w0 demo/sintel.torrent > demo/sintel.b64
+          ls -la demo/sintel.torrent
           cd demo/www && nohup python3 -m http.server 8000 > /tmp/http.log 2>&1 &
           sleep 2 && curl -sI http://127.0.0.1:8000/playlist.m3u | head -1
 
@@ -42,7 +45,7 @@ jobs:
 
       - name: Run on Android TV emulator
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 25
+        timeout-minutes: 35
         continue-on-error: true
         with:
           api-level: 30
@@ -51,7 +54,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: timeout 900 bash demo/shots.sh
+          script: timeout 1500 bash demo/shots.sh
 
       - name: Push screenshots
         if: always()

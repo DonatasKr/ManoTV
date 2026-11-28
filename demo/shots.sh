@@ -12,7 +12,7 @@ reset() { adb shell am force-stop lt.manotv; sleep 1; adb shell am start -n lt.m
 adb wait-for-device
 adb shell cmd alarm set-timezone Europe/Vilnius || true
 adb shell service call alarm 3 s16 Europe/Vilnius || true
-adb install -r app/build/outputs/apk/release/app-release.apk
+adb install -r app/build/outputs/apk/release/app-x86-release.apk
 
 # 1. Grojaraščio pridėjimas
 adb shell am start -n lt.manotv/.MainActivity
@@ -38,6 +38,7 @@ key KEYCODE_DPAD_LEFT
 key KEYCODE_DPAD_UP
 key KEYCODE_DPAD_UP
 key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_UP
 key KEYCODE_DPAD_DOWN
 shot 05_soninis_meniu
 key KEYCODE_DPAD_CENTER
@@ -57,6 +58,8 @@ key KEYCODE_DPAD_LEFT
 key KEYCODE_DPAD_UP
 key KEYCODE_DPAD_UP
 key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_DOWN
 key KEYCODE_DPAD_DOWN
 key KEYCODE_DPAD_DOWN
 key KEYCODE_DPAD_DOWN
@@ -65,6 +68,36 @@ key KEYCODE_DPAD_RIGHT
 shot 07_nustatymai 2
 for i in 1 2 3 4 5 6 7 8; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.5; done
 shot 08_nustatymai_tevu_kontrole 2
+
+# 4b. Torrentai (Sintel – CC BY, Blender Foundation)
+reset
+key KEYCODE_DPAD_LEFT
+key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_UP
+key KEYCODE_DPAD_DOWN
+key KEYCODE_DPAD_DOWN
+key KEYCODE_DPAD_DOWN
+key KEYCODE_DPAD_CENTER
+shot 17_torrentai 3
+curl -s --max-time 60 --data-urlencode "torrent_b64@demo/sintel.b64" --data-urlencode "magnet=" http://127.0.0.1:8080/ > "$OUT/torrent_atsakymas.html"
+shot 18_torrento_failai 5
+key KEYCODE_DPAD_CENTER
+sleep 50
+key KEYCODE_DPAD_DOWN
+shot 19_torrento_grotuvas 1
+key KEYCODE_DPAD_UP
+shot 20_garsas_subtitrai 2
+key KEYCODE_BACK
+sleep 2
+adb shell input keyevent KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT
+adb exec-out screencap -p > "$OUT/21_torrento_prasukimas.png"
+sleep 15
+key KEYCODE_DPAD_DOWN
+shot 22_torrentas_po_prasukimo 1
+key KEYCODE_BACK
+shot 23_torrentu_sarasas 3
 
 # 5. Užrakinam pirmą kanalą (PIN sukūrimas)
 reset

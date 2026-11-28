@@ -73,4 +73,23 @@ class Prefs(ctx: Context) {
     var epgOffsetMin: Int
         get() = sp.getInt("epg_offset", 0)
         set(v) = putInt("epg_offset", v)
+
+    // ---------- Torrentai ----------
+    /** Upload riba KB/s, 0 = neribota */
+    var torrentUploadKb: Int
+        get() = sp.getInt("t_upload_kb", 100)
+        set(v) = putInt("t_upload_kb", v)
+
+    /** Ar toliau dalinti baigus žiūrėti */
+    var torrentSeedAfter: Boolean
+        get() = sp.getBoolean("t_seed_after", false)
+        set(v) = putBool("t_seed_after", v)
+
+    /** Torrentų skiltis tik su PIN */
+    var lockTorrents: Boolean
+        get() = sp.getBoolean("t_lock", true)
+        set(v) = putBool("t_lock", v)
+
+    fun getLong(k: String): Long = sp.getLong(k, 0L)
+    fun putLong(k: String, v: Long) = sp.edit().putLong(k, v).apply()
 }

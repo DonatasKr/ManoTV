@@ -19,8 +19,17 @@ android {
         applicationId = "lt.manotv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
+        }
     }
 
     signingConfigs {
@@ -63,6 +72,7 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs.useLegacyPackaging = true
     }
 }
 
@@ -91,4 +101,13 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.zxing:core:3.5.3")
+
+    // Torrentai
+    val lt4j = "2.1.0-39"
+    implementation("org.libtorrent4j:libtorrent4j:$lt4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:$lt4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$lt4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86:$lt4j")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$lt4j")
+    implementation("org.videolan.android:libvlc-all:3.6.0")
 }

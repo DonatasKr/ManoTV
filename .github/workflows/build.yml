@@ -29,18 +29,23 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ManoTV.apk
+          ls -la app/build/outputs/apk/release/
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk ManoTV-armv7.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk ManoTV-arm64.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: ManoTV-apk
-          path: ManoTV.apk
+          path: ManoTV-*.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: ManoTV build ${{ github.run_number }}
-          body: "Automatinis build iš ${{ github.sha }}"
-          files: ManoTV.apk
+          body: |
+            Automatinis build iš ${{ github.sha }}.
+            **ManoTV-armv7.apk** – tinka daugumai TV dėžučių ir televizorių (rekomenduojama).
+            **ManoTV-arm64.apk** – tik 64 bitų įrenginiams (pvz. Nvidia Shield).
+          files: ManoTV-*.apk
           make_latest: true

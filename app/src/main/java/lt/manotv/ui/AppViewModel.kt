@@ -20,6 +20,10 @@ import lt.manotv.data.Channel
 import lt.manotv.data.Playlist
 import lt.manotv.data.Programme
 import lt.manotv.data.Repository
+import lt.manotv.torrent.TorrentEngine
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 const val ALL = "\u0000all"
@@ -30,14 +34,16 @@ sealed class Screen {
     data class Player(val channel: Channel, val archiveStart: Long? = null, val token: Long = System.nanoTime()) : Screen()
     data class AddPlaylist(val editId: Long? = null) : Screen()
     data object Manage : Screen()
+    data class TorrentPlayer(val hash: String, val fileIndex: Int, val token: Long = System.nanoTime()) : Screen()
 }
 
-enum class Tab { TV, GUIDE, SEARCH, SETTINGS }
+enum class Tab { TV, GUIDE, SEARCH, TORRENTS, SETTINGS }
 
 class PinRequest(val title: String, val setNew: Boolean, val settings: Boolean, val onOk: () -> Unit)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val repo: Repository = (app as App).repo
+    val torrents: TorrentEngine by lazy { (app as App).torrents }
     val prefs get() = repo.prefs
 
     var screen by mutableStateOf<Screen>(Screen.Home)
@@ -179,6 +185,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openSettings() {
         if (prefs.hasPin && prefs.lockSettings) requirePin("Nustatymai apsaugoti PIN kodu", settings = true) { tab = Tab.SETTINGS }
         else tab = Tab.SETTINGS
+    }
+
+    fun openTorrents() {
+        if (prefs.hasPin && prefs.lockTorrents) requirePin("Torrentai apsaugoti PIN kodu", settings = true) { tab = Tab.TORRENTS }
+        else tab = Tab.TORRENTS
+    }
+
+    /** Torrentų skilties pasirinktas torrentas (atidaryti failų sąrašą). */
+    var openTorrentHash by mutableStateOf<String?>(null)
+
+    fun playTorrent(hash: String, fileIndex: Int) {
+        screen = Screen.TorrentPlayer(hash, fileIndex)
+    }
+
+    /** Telefono formos torrento dalis. Grąžina pranešimą telefonui arba null, jei torrento laukų nėra. */
+    suspend fun phoneTorrent(f: Map<String, String>): String? {
+        val magnet = f["magnet"].orEmpty().trim()
+        val b64 = f["torrent_b64"].orEmpty().trim()
+        if (magnet.isEmpty() && b64.isEmpty()) return null
+        return try {
+            if (b64.isNotEmpty()) {
+                val item = torrents.addTorrentFile(Base64.decode(b64.substringAfter("base64,"), Base64.DEFAULT))
+                withContext(Dispatchers.Main) { openTorrentHash = item.hash }
+                "Torrentas „${item.name}“ pridėtas ✓ Pasirinkite failą televizoriuje."
+            } else if (magnet.startsWith("magnet:", ignoreCase = true)) {
+                viewModelScope.launch {
+                    try {
+                        val item = torrents.addMagnet(magnet)
+                        openTorrentHash = item.hash
+                    } catch (e: Exception) {
+                        repo.toast("Magnet: ${e.message}")
+                    }
+                }
+                "Magnet nuoroda gauta ✓ Televizorius ieško torrento informacijos (iki 2 min.)."
+            } else {
+                "Tai nepanašu į magnet nuorodą."
+            }
+        } catch (e: Throwable) {
+            "Klaida: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     fun toggleFavorite(ch: Channel) = repo.setChannelFlags(ch.key, !ch.favorite, ch.locked, ch.hidden)
