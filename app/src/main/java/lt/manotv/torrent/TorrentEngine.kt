@@ -11,10 +11,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.BitSet
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import lt.manotv.data.Prefs
-import org.libtorrent4j.AddTorrentParams
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionHandle
@@ -26,12 +27,20 @@ import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
-import org.libtorrent4j.alerts.SaveResumeDataAlert
+import org.libtorrent4j.alerts.TrackerAlert
+import org.libtorrent4j.alerts.TrackerErrorAlert
+import org.libtorrent4j.alerts.TrackerReplyAlert
+import org.libtorrent4j.alerts.TrackerWarningAlert
+import org.libtorrent4j.swig.settings_pack
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
-/** Torrentų variklis: libtorrent4j sesija, failų sąrašas, srautinis atkūrimas per [StreamServer]. */
+/**
+ * Torrentų variklis: libtorrent4j sesija, failų sąrašas, srautinis atkūrimas per [StreamServer].
+ * Režimas – tik transliacija: siunčiamas tik langas aplink žiūrimą vietą, peržiūrėta dalis
+ * atlaisvinama diske, niekam nieko neįkeliama (upload išjungtas), išėjus duomenys ištrinami.
+ */
 class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
 
     data class TFile(val index: Int, val path: String, val name: String, val size: Long) {
@@ -50,11 +59,15 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val upRate: Int,
         val peers: Int,
         val seeds: Int,
-        val fileProgress: Float,
         val bufferAhead: Long,
+        val diskBytes: Long,
+        val tracker: String?,
+        val warning: String?,
     )
 
     companion object {
+        const val TAG = "ManoTV-T"
+        private const val MB = 1024L * 1024
         val VIDEO = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv", "3gp")
         val SUBS = setOf("srt", "ass", "ssa", "sub", "vtt")
         val EXTRA_TRACKERS = listOf(
@@ -69,7 +82,8 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val dataDir = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "torrents").apply { mkdirs() }
+    // Vidinė atmintis (ext4) – ten veikia vietos atlaisvinimas (punch hole)
+    private val dataDir = File(ctx.noBackupFilesDir, "tstream").apply { mkdirs() }
     private val metaDir = File(ctx.filesDir, "torrent_meta").apply { mkdirs() }
     private val tmpDir = File(ctx.cacheDir, "magnet").apply { mkdirs() }
 
@@ -88,9 +102,24 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
     private var session: SessionManager? = null
 
     @Volatile private var active: Stream? = null
+    private val trackerMsgs = ConcurrentHashMap<String, String>()
 
-    init {
-        scope.launch { loadItems() }
+    private val ready = scope.launch {
+        wipeData()
+        loadItems()
+    }
+
+    /** Ištrina visus laikinus duomenis (ir senos versijos atsisiuntimus). */
+    private fun wipeData() {
+        try {
+            dataDir.listFiles()?.forEach { it.deleteRecursively() }
+        } catch (_: Throwable) {
+        }
+        try {
+            ctx.getExternalFilesDir(null)?.let { File(it, "torrents").deleteRecursively() }
+        } catch (_: Throwable) {
+        }
+        metaDir.listFiles()?.filter { it.name.endsWith(".resume") }?.forEach { it.delete() }
     }
 
     // ---------- Sąrašas ----------
@@ -151,35 +180,26 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
 
     suspend fun remove(hash: String) = withContext(Dispatchers.IO) {
         if (active?.item?.hash == hash) stopStream()
-        deleteData(hash)
         File(metaDir, "$hash.torrent").delete()
+        File(metaDir, "$hash.resume").delete()
         synchronized(infos) { infos.remove(hash) }
         _items.value = _items.value.filter { it.hash != hash }
     }
 
-    private fun deleteData(hash: String) {
-        try {
-            val s = session
-            val ti = info(hash)
-            if (s != null) s.find(ti.infoHash())?.let { th -> s.remove(th, SessionHandle.DELETE_FILES) }
-            val item = toItem(ti, 0)
-            item.files.forEach { File(dataDir, it.path).delete() }
-            if (item.files.size > 1 || item.files.firstOrNull()?.path?.contains('/') == true) {
-                File(dataDir, item.name).deleteRecursively()
-            }
-            File(dataDir, ".$hash.parts").delete()
-        } catch (_: Throwable) {
-        }
-        File(metaDir, "$hash.resume").delete()
-    }
-
     suspend fun clearAllData() = withContext(Dispatchers.IO) {
         stopStream()
-        _items.value.forEach { deleteData(it.hash) }
-        dataDir.listFiles()?.forEach { it.deleteRecursively() }
+        delay(500)
+        wipeData()
     }
 
-    fun usedBytes(): Long = dataDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    /** Realiai diske užimta vieta (failai „skylėti“, todėl skaičiuojami blokai, ne ilgis). */
+    fun usedBytes(): Long = dataDir.walkTopDown().filter { it.isFile }.sumOf { allocated(it) }
+
+    private fun allocated(f: File): Long = try {
+        Os.stat(f.absolutePath).st_blocks * 512L
+    } catch (e: Throwable) {
+        0L
+    }
 
     fun freeBytes(): Long = try {
         StatFs(dataDir.absolutePath).availableBytes
@@ -189,22 +209,7 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
 
     // ---------- Sesija ----------
 
-    private val resumeListener = object : AlertListener {
-        override fun types(): IntArray = intArrayOf(AlertType.SAVE_RESUME_DATA.swig())
-
-        override fun alert(alert: Alert<*>) {
-            val a = alert as? SaveResumeDataAlert ?: return
-            try {
-                val hash = a.handle().infoHash().toHex()
-                if (File(metaDir, "$hash.torrent").exists()) {
-                    File(metaDir, "$hash.resume").writeBytes(AddTorrentParams.writeResumeDataBuf(a.params()))
-                }
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private val logListener = object : AlertListener {
+    private val alertListener = object : AlertListener {
         override fun types(): IntArray = intArrayOf(
             AlertType.TRACKER_ERROR.swig(), AlertType.TRACKER_REPLY.swig(), AlertType.TRACKER_WARNING.swig(),
             AlertType.URL_SEED.swig(), AlertType.LISTEN_FAILED.swig(), AlertType.LISTEN_SUCCEEDED.swig(),
@@ -214,10 +219,31 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
 
         override fun alert(alert: Alert<*>) {
             try {
-                Log.w("ManoTV-T", "${alert.type()}: ${alert.message()}")
+                Log.w(TAG, "${alert.type()}: ${alert.message()}")
+            } catch (_: Throwable) {
+            }
+            try {
+                if (alert is TrackerAlert<*>) onTracker(alert)
             } catch (_: Throwable) {
             }
         }
+    }
+
+    private fun onTracker(a: TrackerAlert<*>) {
+        val hash = a.handle().infoHash().toHex()
+        if (active?.item?.hash != hash) return
+        val host = try {
+            java.net.URI(a.trackerUrl()).host ?: "trackeris"
+        } catch (e: Exception) {
+            "trackeris"
+        }
+        val msg = when (a) {
+            is TrackerReplyAlert -> "atsakė, ${a.numPeers()} peer'ų"
+            is TrackerErrorAlert -> "klaida – " + a.errorMessage().ifBlank { a.error().message ?: "?" }
+            is TrackerWarningAlert -> "įspėjimas – " + a.warningMessage()
+            else -> return
+        }
+        trackerMsgs[host] = msg.take(120)
     }
 
     /** libtorrent (OpenSSL) Android'e neranda sistemos sertifikatų – sudedam juos į vieną PEM failą. */
@@ -252,36 +278,42 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
             .connectionsLimit(200)
             .activeDownloads(4)
             .activeSeeds(4)
-            .uploadRateLimit(uploadLimitBytes())
+        // Jokio upload: niekam neatidaromi „unchoke“ slotai (ir optimistiniai)
+        sp.setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 0)
+        // Skelbtis visiems trackeriams (ne tik pirmam veikiančiam)
+        sp.setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
+        sp.setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
         val s = SessionManager(false)
-        s.addListener(resumeListener)
-        s.addListener(logListener)
+        s.addListener(alertListener)
         s.start(SessionParams(sp))
         session = s
         return s
     }
 
-    private fun uploadLimitBytes(): Int = prefs.torrentUploadKb.let { if (it <= 0) 0 else it * 1024 }
-
-    fun applySettings() {
-        try {
-            session?.uploadRateLimit(uploadLimitBytes())
-        } catch (_: Throwable) {
-        }
-    }
-
     // ---------- Srautas ----------
 
     suspend fun startStream(item: Item, file: TFile): Stream = withContext(Dispatchers.IO) {
+        ready.join()
         stopStream()
         val s = session()
         val ti = info(item.hash)
-        val subs = subtitleFiles(item, file)
-        val prios = Array(ti.numFiles()) { i ->
-            if (i == file.index || subs.any { it.index == i }) Priority.TOP_PRIORITY else Priority.IGNORE
+        // Palaukiam, kol ankstesnis to paties torrento egzempliorius bus pašalintas ir ištrintas
+        for (i in 0 until 50) {
+            if (s.find(ti.infoHash()) == null) break
+            delay(100)
         }
-        val resume = File(metaDir, "${item.hash}.resume").takeIf { it.exists() }
-        s.download(ti, dataDir, resume, prios, null, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        val onDisk = File(dataDir, file.path)
+        for (i in 0 until 30) {
+            if (!onDisk.exists()) break
+            delay(100)
+        }
+        trackerMsgs.clear()
+        val subs = subtitleFiles(item, file)
+        // Failo prioritetas ne 0 – kad duomenys būtų rašomi į tikrą failą (ne .parts); toliau valdoma dalimis
+        val prios = Array(ti.numFiles()) { i ->
+            if (i == file.index || subs.any { it.index == i }) Priority.DEFAULT else Priority.IGNORE
+        }
+        s.download(ti, dataDir, null, prios, null, TorrentFlags.SEQUENTIAL_DOWNLOAD)
         var th: TorrentHandle? = null
         for (i in 0 until 100) {
             th = s.find(ti.infoHash())
@@ -291,60 +323,70 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val h = th ?: throw IOException("nepavyko paleisti torrento")
         h.unsetFlags(TorrentFlags.AUTO_MANAGED)
         h.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-        h.prioritizeFiles(prios)
-        val have = try {
-            h.trackers().map { it.url() }.toSet()
-        } catch (e: Throwable) {
-            emptySet()
-        }
-        EXTRA_TRACKERS.filter { it !in have }.forEach { url ->
-            try {
-                h.addTracker(AnnounceEntry(url))
-            } catch (_: Throwable) {
+
+        // Lango dydis pagal laisvą vietą
+        val free = freeBytes().let { if (it < 0) 2048 * MB else it }
+        val budget = (free - 300 * MB).coerceAtLeast(96 * MB)
+        val aheadB = (budget * 0.55).toLong().coerceIn(48 * MB, 300 * MB)
+        val behindB = (budget * 0.25).toLong().coerceIn(24 * MB, 160 * MB)
+
+        val st = Stream(item, file, subs, h, ti, aheadB, behindB)
+        st.prime()
+
+        if (!ti.isPrivate) {
+            val have = try {
+                h.trackers().map { it.url() }.toSet()
+            } catch (e: Throwable) {
+                emptySet()
+            }
+            EXTRA_TRACKERS.filter { it !in have }.forEach { url ->
+                try {
+                    h.addTracker(AnnounceEntry(url))
+                } catch (_: Throwable) {
+                }
             }
         }
         h.resume()
-        try {
-            h.forceReannounce()
-            h.forceDHTAnnounce()
-        } catch (_: Throwable) {
+        if (!ti.isPrivate) {
+            try {
+                h.forceReannounce()
+                h.forceDHTAnnounce()
+            } catch (_: Throwable) {
+            }
         }
-        Log.w("ManoTV-T", "stream start ${item.name} / ${file.name} state=${h.status().state()} paused=${h.status().flags()}")
+        Log.w(TAG, "stream start ${item.name} / ${file.name} private=${ti.isPrivate} free=${free / MB}MB ahead=${aheadB / MB}MB behind=${behindB / MB}MB")
         File(metaDir, "${item.hash}.torrent").setLastModified(System.currentTimeMillis())
-        val st = Stream(item, file, subs, h, ti)
-        st.prime()
         active = st
         server.source = st
-        cleanupOld(item.hash)
+        scope.launch {
+            while (!st.closed) {
+                delay(3000)
+                try {
+                    st.maintain()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "maintain: $e")
+                }
+            }
+        }
         st
     }
 
+    /** Sustabdo ir ištrina viską iš disko (nieko nedalinam ir nepaliekam). */
     fun stopStream() {
         val st = active ?: return
         active = null
         st.closed = true
         if (server.source === st) server.source = null
         st.closeFile()
+        trackerMsgs.clear()
         try {
             st.th.clearPieceDeadlines()
-            st.th.saveResumeData()
-            if (!prefs.torrentSeedAfter) st.th.pause()
+            session?.remove(st.th, SessionHandle.DELETE_FILES)
         } catch (_: Throwable) {
         }
-    }
-
-    /** Ištrina senų (>3 d.) torrentų duomenis ir atlaisvina vietą, kai jos mažai. */
-    private fun cleanupOld(keep: String) {
-        try {
-            val now = System.currentTimeMillis()
-            val others = _items.value.filter { it.hash != keep }.sortedBy { it.added }
-            others.filter { now - File(metaDir, "${it.hash}.torrent").lastModified() > 3 * 86_400_000L }
-                .forEach { deleteData(it.hash) }
-            for (o in others) {
-                if (freeBytes() < 0 || freeBytes() > 2L * 1024 * 1024 * 1024) break
-                deleteData(o.hash)
-            }
-        } catch (_: Throwable) {
+        scope.launch {
+            delay(3000)
+            if (active == null) wipeData()
         }
     }
 
@@ -365,6 +407,8 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         val subs: List<TFile>,
         val th: TorrentHandle,
         private val ti: TorrentInfo,
+        aheadBytes: Long,
+        behindBytes: Long,
     ) : StreamServer.Source {
         override val length: Long = file.size
         override val name: String = file.name
@@ -374,49 +418,104 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         private val fileOffset = ti.files().fileOffset(file.index)
         private val firstPiece = (fileOffset / pieceLen).toInt()
         private val lastPiece = ((fileOffset + file.size - 1) / pieceLen).toInt()
-        private val ahead = maxOf(4, (24L * 1024 * 1024 / pieceLen).toInt())
+        private val urgent = maxOf(4, (24L * MB / pieceLen).toInt())
+        private val ahead = maxOf(urgent * 2, (aheadBytes / pieceLen).toInt())
+        private val behind = maxOf(4, (behindBytes / pieceLen).toInt())
+        private val headEnd = firstPiece + maxOf(urgent, (16L * MB / pieceLen).toInt()) - 1
+        private val tailStart = lastPiece - maxOf(2, (8L * MB / pieceLen).toInt()) + 1
+        private val subPieces = BitSet()
+        private val wanted = BitSet()
+        private val freed = BitSet()
+        private val lock = Any()
         private val onDisk = File(dataDir, file.path)
         private var raf: RandomAccessFile? = null
         @Volatile private var readPos = 0L
         private var window = -1
+        @Volatile private var punchOk = true
+        @Volatile private var rechecking = false
+        @Volatile private var warning: String? = null
 
         private fun pieceOf(pos: Long) = ((fileOffset + pos) / pieceLen).toInt().coerceIn(firstPiece, lastPiece)
 
+        /** Visada laikomos dalys: pradžia, galas (MKV cues / MP4 moov) ir subtitrai. */
+        private fun keep(p: Int) = p <= headEnd || p >= tailStart || subPieces.get(p)
+
         fun prime() {
-            setWindow(firstPiece)
-            // Failo pradžia (~16 MB) ir galas (~8 MB – MP4 moov / MKV cues) – kad atkūrimas prasidėtų greitai
-            val head = maxOf(ahead, (16L * 1024 * 1024 / pieceLen).toInt())
-            for (i in 0 until head) {
-                val p = firstPiece + i
-                if (p > lastPiece) break
-                if (!th.havePiece(p)) th.setPieceDeadline(p, 100 + i * 60)
-            }
-            val tail = maxOf(2, (8L * 1024 * 1024 / pieceLen).toInt())
-            for (p in maxOf(firstPiece, lastPiece - tail + 1)..lastPiece) if (!th.havePiece(p)) th.setPieceDeadline(p, 300)
-            // Subtitrai
             val fs = ti.files()
             for (sf in subs) {
                 val a = (fs.fileOffset(sf.index) / pieceLen).toInt()
                 val b = ((fs.fileOffset(sf.index) + maxOf(1L, sf.size) - 1) / pieceLen).toInt()
-                for (p in a..b) if (!th.havePiece(p)) th.setPieceDeadline(p, 2000)
+                subPieces.set(a, b + 1)
+            }
+            val pr = Array(ti.numPieces()) { Priority.IGNORE }
+            synchronized(lock) {
+                for (p in firstPiece..lastPiece) if (keep(p)) {
+                    pr[p] = Priority.TOP_PRIORITY
+                    wanted.set(p)
+                }
+                var p = subPieces.nextSetBit(0)
+                while (p >= 0) {
+                    if (p < pr.size) {
+                        pr[p] = Priority.TOP_PRIORITY
+                        wanted.set(p)
+                    }
+                    p = subPieces.nextSetBit(p + 1)
+                }
+            }
+            th.prioritizePieces(pr)
+            for (p in firstPiece..minOf(headEnd, lastPiece)) th.setPieceDeadline(p, 100 + (p - firstPiece) * 60)
+            for (p in maxOf(firstPiece, tailStart)..lastPiece) th.setPieceDeadline(p, 300)
+            var sp = subPieces.nextSetBit(0)
+            while (sp >= 0) {
+                th.setPieceDeadline(sp, 2000)
+                sp = subPieces.nextSetBit(sp + 1)
+            }
+            setWindow(firstPiece)
+        }
+
+        /** Siunčiamas tik langas [piece, piece+ahead]; kas už jo ribų – nebesiunčiama. */
+        private fun setWindow(piece: Int) {
+            synchronized(lock) {
+                if (piece == window) return
+                window = piece
+                val end = minOf(lastPiece, piece + ahead - 1)
+                var i = wanted.nextSetBit(0)
+                while (i >= 0) {
+                    if ((i < piece || i > end) && !keep(i)) {
+                        th.piecePriority(i, Priority.IGNORE)
+                        wanted.clear(i)
+                    }
+                    i = wanted.nextSetBit(i + 1)
+                }
+                for (p in piece..end) if (!wanted.get(p)) {
+                    th.piecePriority(p, Priority.TOP_PRIORITY)
+                    wanted.set(p)
+                }
+                for (k in 0 until urgent) {
+                    val p = piece + k
+                    if (p > lastPiece) break
+                    if (!th.havePiece(p)) th.setPieceDeadline(p, 200 + k * 120)
+                }
             }
         }
 
-        @Synchronized
-        private fun setWindow(piece: Int) {
-            if (piece == window) return
-            window = piece
-            for (i in 0 until ahead) {
-                val p = piece + i
-                if (p > lastPiece) break
-                if (!th.havePiece(p)) th.setPieceDeadline(p, 200 + i * 120)
+        /** Grįžus į jau atlaisvintą vietą – libtorrent turi „pamiršti“ tas dalis (patikrinimas iš naujo). */
+        private fun refetch() {
+            synchronized(lock) {
+                if (freed.isEmpty) return
+                freed.clear()
+                window = -1
             }
+            Log.w(TAG, "seek atgal į atlaisvintą dalį – tikrinama iš naujo")
+            rechecking = true
+            th.forceRecheck()
         }
 
         override fun read(pos: Long, buf: ByteArray, off: Int, len: Int): Int {
             if (pos >= length) return -1
             readPos = pos
             val piece = pieceOf(pos)
+            if (synchronized(lock) { freed.get(piece) }) refetch()
             setWindow(piece)
             while (!th.havePiece(piece)) {
                 if (closed) return -1
@@ -442,29 +541,71 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
             }
         }
 
+        /** Kas kelias sekundes: atlaisvina diske peržiūrėtą dalį (paliekant [behind] atgal). */
+        fun maintain() {
+            if (closed) return
+            val state = th.status().state().name
+            if (rechecking) {
+                if (state.startsWith("CHECKING")) return
+                rechecking = false
+                th.resume()
+            }
+            if (!punchOk) return
+            val limit = pieceOf(readPos) - behind
+            if (limit <= firstPiece) return
+            val bits = th.status(TorrentHandle.QUERY_PIECES).pieces()
+            val n = bits.size()
+            val runs = ArrayList<IntRange>()
+            synchronized(lock) {
+                var a = -1
+                for (p in firstPiece until limit) {
+                    val can = p < n && !keep(p) && !freed.get(p) && bits.getBit(p)
+                    if (can && a < 0) a = p
+                    if (!can && a >= 0) {
+                        runs.add(a until p)
+                        a = -1
+                    }
+                }
+                if (a >= 0) runs.add(a until limit)
+            }
+            for (r in runs) {
+                if (closed) return
+                val from = maxOf(0L, r.first * pieceLen - fileOffset)
+                val to = minOf(file.size, (r.last + 1L) * pieceLen - fileOffset)
+                val rc = Hole.punch(onDisk, from, to - from)
+                if (rc != 0) {
+                    punchOk = false
+                    warning = "Šiame TV nepavyksta atlaisvinti vietos ($rc) – failas užims vietą"
+                    Log.w(TAG, "punch hole nepavyko: $rc")
+                    return
+                }
+                synchronized(lock) { freed.set(r.first, r.last + 1) }
+            }
+        }
+
         fun status(): Status {
-            val st = th.status()
+            val st = th.status(TorrentHandle.QUERY_PIECES)
+            val bits = st.pieces()
+            val n = bits.size()
             var p = pieceOf(readPos)
             var bufBytes = 0L
-            var guard = 0
-            while (p <= lastPiece && guard < 400 && th.havePiece(p)) {
+            while (p <= lastPiece && p < n && bits.getBit(p) && !synchronized(lock) { freed.get(p) }) {
                 bufBytes += pieceLen
                 p++
-                guard++
             }
-            val done = try {
-                th.fileProgress().getOrNull(file.index) ?: 0L
-            } catch (e: Throwable) {
-                0L
-            }
+            val tr = trackerMsgs.entries.sortedBy { it.key }.joinToString(" · ") { "${it.key}: ${it.value}" }
+            val free = freeBytes()
+            val warn = warning ?: if (free in 0..(150 * MB)) "Baigiasi vieta TV atmintyje (${free / MB} MB)" else null
             return Status(
                 state = st.state().name,
                 downRate = st.downloadRate(),
                 upRate = st.uploadRate(),
                 peers = st.numPeers(),
                 seeds = st.numSeeds(),
-                fileProgress = if (file.size > 0) (done.toFloat() / file.size).coerceIn(0f, 1f) else 0f,
                 bufferAhead = bufBytes - ((readPos + fileOffset) % pieceLen).coerceAtMost(bufBytes),
+                diskBytes = allocated(onDisk),
+                tracker = tr.ifEmpty { null },
+                warning = warn,
             )
         }
 

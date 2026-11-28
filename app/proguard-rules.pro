@@ -11,3 +11,6 @@
 -keep class org.videolan.medialibrary.** { *; }
 -dontwarn org.videolan.**
 -dontwarn org.tukaani.xz.**
+
+# Vietos atlaisvinimas (JNI)
+-keep class lt.manotv.torrent.Hole { *; }

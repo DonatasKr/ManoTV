@@ -56,13 +56,6 @@ private fun unlockLabel(m: Int) = when (m) {
     else -> if (m < 60) "$m min." else "${m / 60} val."
 }
 
-private val uploadOptions = listOf(0, 500, 100, 20)
-private fun uploadLabel(kb: Int) = when (kb) {
-    0 -> "Neribotas"
-    20 -> "Minimalus (20 KB/s)"
-    else -> "Iki $kb KB/s"
-}
-
 private val offsets = listOf(-180, -120, -60, -30, 0, 30, 60, 120, 180)
 private fun offsetLabel(m: Int) = if (m == 0) "Nėra" else (if (m > 0) "+" else "−") + TimeFmt.minutes(kotlin.math.abs(m) * 60_000L)
 
@@ -108,8 +101,6 @@ fun SettingsTab(vm: AppViewModel) {
     var extraEpg by remember { mutableStateOf(p.epgExtra) }
     var plMenu by remember { mutableStateOf<Playlist?>(null) }
     var pinMenu by remember { mutableStateOf(false) }
-    var tUpload by remember { mutableIntStateOf(p.torrentUploadKb) }
-    var tSeed by remember { mutableStateOf(p.torrentSeedAfter) }
     var tLock by remember { mutableStateOf(p.lockTorrents) }
     var tUsed by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -194,16 +185,7 @@ fun SettingsTab(vm: AppViewModel) {
 
         item { SectionTitle("Torrentai") }
         item {
-            SettingRow("Dalinimasis (upload)", uploadLabel(tUpload)) {
-                tUpload = uploadOptions.nextAfter(tUpload).also { p.torrentUploadKb = it }
-                vm.torrents.applySettings()
-            }
-        }
-        item {
-            ToggleRow("Baigus žiūrėti toliau dalinti", tSeed, "Išjungus – torrentas sustabdomas išėjus iš grotuvo") {
-                tSeed = !tSeed
-                p.torrentSeedAfter = tSeed
-            }
+            SettingRow("Režimas", "Tik transliacija · upload išjungtas · išėjus viskas ištrinama") {}
         }
         item {
             ToggleRow("Torrentų skiltis tik su PIN", tLock, "Kad vaikai negalėtų paleisti torrentų") {
@@ -215,7 +197,7 @@ fun SettingsTab(vm: AppViewModel) {
             }
         }
         item {
-            SettingRow("Išvalyti atsisiųstus torrentų duomenis", tUsed) {
+            SettingRow("Išvalyti torrentų laikinus duomenis", tUsed) {
                 scope.launch {
                     vm.torrents.clearAllData()
                     tUsed = "Išvalyta"

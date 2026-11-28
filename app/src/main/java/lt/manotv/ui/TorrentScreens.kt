@@ -498,6 +498,8 @@ fun TorrentPlayerScreen(vm: AppViewModel, hash: String, fileIndex: Int) {
                         "${s.peers} peer'ai (seed ${s.seeds}) · ⬇ ${Fmt.rate(s.downRate)} · buferis ${Fmt.size(maxOf(0L, s.bufferAhead))}",
                         Modifier.padding(top = 6.dp), size = 14.sp, color = Col.Dim,
                     )
+                    s.tracker?.let { Txt(it, Modifier.padding(top = 4.dp), size = 13.sp, color = Col.Dim, maxLines = 2) }
+                    s.warning?.let { Txt(it, Modifier.padding(top = 4.dp), size = 13.sp, color = Col.Gold, maxLines = 2) }
                 }
             }
         }
@@ -607,7 +609,8 @@ private fun TorrentBar(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val st = if (s == null) "Jungiamasi…"
-                else "⬇ ${Fmt.rate(s.downRate)} · ⬆ ${Fmt.rate(s.upRate)} · ${s.peers} peer'ai · atsisiųsta ${(s.fileProgress * 100).toInt()}%"
+                else "⬇ ${Fmt.rate(s.downRate)} · ⬆ ${Fmt.rate(s.upRate)} · ${s.peers} peer'ai · buferis ${Fmt.size(maxOf(0L, s.bufferAhead))} · diske ${Fmt.size(s.diskBytes)}" +
+                    (s.warning?.let { " · $it" } ?: "")
                 Txt(st, Modifier.weight(1f), size = 13.sp, color = Col.Dim)
                 Txt("OK – pauzė · ◀ ▶ – prasukti · ▲ – garsas/subtitrai", size = 13.sp, color = Col.Dim)
             }
