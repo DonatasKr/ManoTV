@@ -172,7 +172,7 @@ namespace ManoTV
             }
             try
             {
-                App.Torrents.Shutdown().Wait(TimeSpan.FromSeconds(4));
+                Task.Run(() => App.Torrents.Shutdown()).Wait(TimeSpan.FromSeconds(4));
             }
             catch
             {

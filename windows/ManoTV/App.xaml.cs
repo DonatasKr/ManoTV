@@ -35,8 +35,8 @@ namespace ManoTV
             var files = new System.Collections.Generic.List<string>();
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] == "--add-playlist" && i + 1 < args.Length) MainWindow.SeedPlaylist = args[++i];
-                else if (args[i] == "--play-first") MainWindow.PlayFirst = true;
+                if (args[i] == "--add-playlist" && i + 1 < args.Length) ManoTV.MainWindow.SeedPlaylist = args[++i];
+                else if (args[i] == "--play-first") ManoTV.MainWindow.PlayFirst = true;
                 else files.Add(args[i]);
             }
             if (files.Count > 0) w.OpenArgs(files.ToArray());
