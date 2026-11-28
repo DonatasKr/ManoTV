@@ -56,6 +56,8 @@ namespace ManoTV
         readonly object gate = new object();
         public List<TItem> Items { get; private set; } = new List<TItem>();
         public event Action ItemsChanged;
+        /// <summary>Paleidimo eigos tekstas (rodomas grotuve).</summary>
+        public Action<string> Progress;
         readonly SynchronizationContext ui;
 
         TorrentManager active;
@@ -68,6 +70,8 @@ namespace ManoTV
             {
                 Wipe();
                 LoadItems();
+                // Variklis paruošiamas iš anksto – pirmas torrentas startuoja greičiau
+                try { Engine(); } catch { }
             });
         }
 
@@ -89,8 +93,10 @@ namespace ManoTV
                     AutoSaveLoadDhtCache = true,
                     AutoSaveLoadFastResume = false,
                     AutoSaveLoadMagnetLinkMetadata = true,
-                    // Upload – minimalus (MonoTorrent riboja ir protokolo žinutes, todėl 0 negalima)
-                    MaximumUploadRate = 24 * 1024,
+                    // Upload – mažas (MonoTorrent riboja ir protokolo žinutes, per mažas limitas stabdo siuntimą)
+                    MaximumUploadRate = 64 * 1024,
+                    MaximumConnections = 250,
+                    MaximumHalfOpenConnections = 40,
                 };
                 engine = new ClientEngine(sb.ToSettings());
                 return engine;
@@ -101,9 +107,9 @@ namespace ManoTV
         {
             AllowDht = true,
             AllowPeerExchange = true,
-            MaximumConnections = 120,
+            MaximumConnections = 150,
             UploadSlots = 1,
-            MaximumUploadRate = 16 * 1024,
+            MaximumUploadRate = 48 * 1024,
             CreateContainingDirectory = true,
         }.ToSettings();
 
@@ -271,6 +277,22 @@ namespace ManoTV
             await m.StartAsync();
             ct.ThrowIfCancellationRequested();
             var mf = m.Files.First(f => f.Path == file.Path);
+            // Iš anksto parsiunčiam failo galą ir pradžią (MKV cues / MP4 moov), kad VLC nešokinėtų pirmyn-atgal
+            Progress?.Invoke("Siunčiama failo pradžia…");
+            try
+            {
+                using var pre = await m.StreamProvider.CreateStreamAsync(mf, true, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                App.Log("torrent: prebuffer " + e.Message);
+            }
+            ct.ThrowIfCancellationRequested();
+            App.Log("torrent: prebuffer done");
             var http = new TorrentHttp(m, mf);
             activeHttp = http;
             App.Log("torrent: started, http=" + http.Url + " picker=" + http.HasPicker);

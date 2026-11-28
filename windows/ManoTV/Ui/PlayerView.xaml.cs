@@ -48,6 +48,7 @@ namespace ManoTV
         CancellationTokenSource tCts;
         bool tPlaying, tPaused, tBuffering = true, tResumeDone;
         string tError;
+        string tStage = "Jungiamasi prie peer'ų…";
         DateTime tLastSave = DateTime.Now, tLastSubs = DateTime.Now, tLastLog = DateTime.Now;
         readonly HashSet<string> tSubs = new HashSet<string>();
 
@@ -962,10 +963,12 @@ namespace ManoTV
             Title.Text = Path.GetFileNameWithoutExtension(file.Name);
             try
             {
+                App.Torrents.Progress = msg => Dispatcher.BeginInvoke(new Action(() => tStage = msg));
                 var url = await App.Torrents.StartStream(item, file, tCts.Token);
+                tStage = "Paleidžiamas vaizdas…";
                 if (closed) return;
                 var media = new Media(Vlc.Lib, url, FromType.FromLocation);
-                media.AddOption(":network-caching=3000");
+                media.AddOption(":network-caching=1500");
                 Vlc.Play(media);
                 App.Log("vlc: play requested");
             }
@@ -1042,7 +1045,7 @@ namespace ManoTV
             else if (!tPlaying)
             {
                 SetPill("KRAUNAMA", "Accent2");
-                ShowInfo(true, "Ruošiamas torrentas…", stats + (st?.Tracker != null ? "\n" + st.Tracker : "\nIeškoma peer'ų…"));
+                ShowInfo(true, tStage, stats + (st?.Tracker != null ? "\n" + st.Tracker : "\nIeškoma peer'ų…"));
             }
             else if (tBuffering && !tPaused)
             {
