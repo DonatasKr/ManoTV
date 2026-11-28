@@ -49,7 +49,7 @@ namespace ManoTV
         MediaInput tInput;
         bool tPlaying, tPaused, tBuffering = true, tResumeDone;
         string tError;
-        DateTime tLastSave = DateTime.Now, tLastSubs = DateTime.Now;
+        DateTime tLastSave = DateTime.Now, tLastSubs = DateTime.Now, tLastLog = DateTime.Now;
         readonly HashSet<string> tSubs = new HashSet<string>();
 
         public PlayerView(bool torrent)
@@ -889,6 +889,7 @@ namespace ManoTV
 
         void T_Playing(object s, EventArgs e) => Dispatcher.BeginInvoke(new Action(() =>
         {
+            if (!tPlaying) App.Log("vlc: playing");
             tPlaying = true;
             tBuffering = false;
             if (!tResumeDone)
@@ -913,6 +914,7 @@ namespace ManoTV
 
         void T_Error(object s, EventArgs e) => Dispatcher.BeginInvoke(new Action(() =>
         {
+            App.Log("vlc: error");
             if (!closed) tError = "Nepavyko atkurti failo (formatas nepalaikomas arba nutrūko siuntimas)";
         }));
 
@@ -969,12 +971,14 @@ namespace ManoTV
                 media.AddOption(":network-caching=3000");
                 media.AddOption(":file-caching=3000");
                 Vlc.Play(media);
+                App.Log("vlc: play requested");
             }
             catch (OperationCanceledException)
             {
             }
             catch (Exception ex)
             {
+                App.Log("torrent: " + ex);
                 if (!closed) tError = "Nepavyko paleisti torrento: " + ex.Message;
             }
         }
@@ -1000,6 +1004,11 @@ namespace ManoTV
             RightTime.Text = len > 0 ? Tm.Dur(len) : "--:--";
             SetBar(len > 0 ? (double)pos / len : 0, len > 0 ? (double)Math.Max(0, time) / len : 0);
             var st = App.Torrents.Status();
+            if (st != null && (DateTime.Now - tLastLog).TotalSeconds > 10)
+            {
+                tLastLog = DateTime.Now;
+                App.Log($"torrent: state={st.State} progress={st.Progress:0.0} down={st.Down} peers={st.Peers} vlc={time}/{len}");
+            }
             string stats = st == null ? "Jungiamasi…" : "⬇ " + Tm.Rate(st.Down) + "  ·  ⬆ " + Tm.Rate(st.Up) + "  ·  " + st.Peers + " peer'ai (seed " + st.Seeds + ")";
             Sub.Text = tItem.Name;
             Stats.Text = stats + (st?.Tracker != null ? "\n" + st.Tracker : "");

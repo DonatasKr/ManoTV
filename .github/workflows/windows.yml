@@ -71,9 +71,12 @@ jobs:
           try {
             Invoke-WebRequest "https://webtorrent.io/torrents/sintel.torrent" -OutFile sintel.torrent -UseBasicParsing
             $p = Start-Process publish\ManoTV.exe -ArgumentList "`"$((Resolve-Path sintel.torrent).Path)`"" -PassThru
-            Start-Sleep 60
+            Start-Sleep 35
             Wiggle
             Shot "shot-4-torrentas.png"
+            Start-Sleep 50
+            Wiggle
+            Shot "shot-5-torrentas.png"
             Stop-Process $p -Force
           } catch { Write-Host "torrent test: $_" }
           Write-Host "--- log ---"
@@ -102,6 +105,7 @@ jobs:
             shot-2-grotuvas.png
             shot-3-kanalu-sarasas.png
             shot-4-torrentas.png
+            shot-5-torrentas.png
             manotv-log.txt
 
       - name: Upload log on failure

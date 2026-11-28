@@ -257,6 +257,7 @@ namespace ManoTV
             var t = await Torrent.LoadAsync(MetaPath(item.Hash));
             var dir = System.IO.Path.Combine(Paths.TorrentData, item.Hash);
             trackerMsgs.Clear();
+            App.Log("torrent: add " + item.Name + " / " + file.Path + " private=" + t.IsPrivate + " pieces=" + t.PieceLength);
             var m = await eng.AddStreamingAsync(t, dir, TSettings());
             active = m;
             m.TrackerManager.AnnounceComplete += OnAnnounce;
@@ -266,8 +267,10 @@ namespace ManoTV
                 await m.SetFilePriorityAsync(f, want ? Priority.Normal : Priority.DoNotDownload);
             }
             await m.StartAsync();
+            App.Log("torrent: started, creating stream");
             var mf = m.Files.First(f => f.Path == file.Path);
             var s = await m.StreamProvider.CreateStreamAsync(mf, true, ct);
+            App.Log("torrent: stream ready, length=" + s.Length);
             activeStream = s;
             File.SetLastWriteTime(MetaPath(item.Hash), DateTime.Now);
             return s;
