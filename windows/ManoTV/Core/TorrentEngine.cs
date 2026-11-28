@@ -59,7 +59,6 @@ namespace ManoTV
         readonly SynchronizationContext ui;
 
         TorrentManager active;
-        Stream activeStream;
         readonly ConcurrentDictionary<string, string> trackerMsgs = new ConcurrentDictionary<string, string>();
 
         public TorrentEngine(SynchronizationContext ui)
@@ -250,7 +249,10 @@ namespace ManoTV
 
         // ---------- Srautas ----------
 
-        public async Task<Stream> StartStream(TItem item, TFile file, CancellationToken ct)
+        TorrentHttp activeHttp;
+
+        /// <summary>Paleidžia torrentą ir grąžina vietinę HTTP nuorodą grotuvui.</summary>
+        public async Task<string> StartStream(TItem item, TFile file, CancellationToken ct)
         {
             await StopStream();
             var eng = Engine();
@@ -267,13 +269,13 @@ namespace ManoTV
                 await m.SetFilePriorityAsync(f, want ? Priority.Normal : Priority.DoNotDownload);
             }
             await m.StartAsync();
-            App.Log("torrent: started, creating stream");
+            ct.ThrowIfCancellationRequested();
             var mf = m.Files.First(f => f.Path == file.Path);
-            var s = await m.StreamProvider.CreateStreamAsync(mf, true, ct);
-            App.Log("torrent: stream ready, length=" + s.Length);
-            activeStream = s;
+            var http = new TorrentHttp(m, mf);
+            activeHttp = http;
+            App.Log("torrent: started, http=" + http.Url + " picker=" + http.HasPicker);
             File.SetLastWriteTime(MetaPath(item.Hash), DateTime.Now);
-            return s;
+            return http.Url;
         }
 
         static bool SameBase(string a, string b)
@@ -324,22 +326,26 @@ namespace ManoTV
             };
         }
 
-        public List<string> ReadySubtitles(TItem item, TFile video)
+        public async Task<List<string>> ReadySubtitles(TItem item, TFile video)
         {
             var o = new List<string>();
             var m = active;
             if (m == null) return o;
+            var done = new List<string>();
             foreach (var f in m.Files)
             {
                 if (!f.Path.EndsWith(".srt", StringComparison.OrdinalIgnoreCase) || !SameBase(f.Path, video.Path)) continue;
                 try
                 {
-                    if (f.BitField.AllTrue && File.Exists(f.FullPath)) o.Add(f.FullPath);
+                    if (f.BitField.AllTrue) done.Add(f.FullPath);
                 }
                 catch
                 {
                 }
             }
+            if (done.Count == 0) return o;
+            try { await m.Engine.DiskManager.FlushAsync(m); } catch { }
+            foreach (var p in done) if (File.Exists(p)) o.Add(p);
             return o;
         }
 
@@ -347,11 +353,11 @@ namespace ManoTV
         public async Task StopStream()
         {
             var m = active;
-            var s = activeStream;
+            var h = activeHttp;
             active = null;
-            activeStream = null;
+            activeHttp = null;
             trackerMsgs.Clear();
-            try { s?.Dispose(); } catch { }
+            try { h?.Dispose(); } catch { }
             if (m == null) return;
             try { m.TrackerManager.AnnounceComplete -= OnAnnounce; } catch { }
             try

@@ -46,7 +46,6 @@ namespace ManoTV
         TItem tItem;
         TFile tFile;
         CancellationTokenSource tCts;
-        MediaInput tInput;
         bool tPlaying, tPaused, tBuffering = true, tResumeDone;
         string tError;
         DateTime tLastSave = DateTime.Now, tLastSubs = DateTime.Now, tLastLog = DateTime.Now;
@@ -190,7 +189,6 @@ namespace ManoTV
             catch
             {
             }
-            try { tInput?.Dispose(); } catch { }
             Closed?.Invoke();
             try { await stopTorrent; } catch { }
         }
@@ -964,12 +962,10 @@ namespace ManoTV
             Title.Text = Path.GetFileNameWithoutExtension(file.Name);
             try
             {
-                var stream = await App.Torrents.StartStream(item, file, tCts.Token);
+                var url = await App.Torrents.StartStream(item, file, tCts.Token);
                 if (closed) return;
-                tInput = new StreamMediaInput(stream);
-                var media = new Media(Vlc.Lib, tInput);
+                var media = new Media(Vlc.Lib, url, FromType.FromLocation);
                 media.AddOption(":network-caching=3000");
-                media.AddOption(":file-caching=3000");
                 Vlc.Play(media);
                 App.Log("vlc: play requested");
             }
@@ -980,6 +976,30 @@ namespace ManoTV
             {
                 App.Log("torrent: " + ex);
                 if (!closed) tError = "Nepavyko paleisti torrento: " + ex.Message;
+            }
+        }
+
+        bool subsBusy;
+
+        async void AddSubs()
+        {
+            if (subsBusy) return;
+            subsBusy = true;
+            try
+            {
+                foreach (var sub in await App.Torrents.ReadySubtitles(tItem, tFile))
+                {
+                    if (!tSubs.Add(sub)) continue;
+                    var uri = new Uri(sub).AbsoluteUri;
+                    Vlc.Run(() => Vlc.Mp.AddSlave(MediaSlaveType.Subtitle, uri, false));
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                subsBusy = false;
             }
         }
 
@@ -1042,12 +1062,7 @@ namespace ManoTV
             if (tPlaying && (DateTime.Now - tLastSubs).TotalSeconds > 3)
             {
                 tLastSubs = DateTime.Now;
-                foreach (var sub in App.Torrents.ReadySubtitles(tItem, tFile))
-                {
-                    if (!tSubs.Add(sub)) continue;
-                    var uri = new Uri(sub).AbsoluteUri;
-                    Vlc.Run(() => Vlc.Mp.AddSlave(MediaSlaveType.Subtitle, uri, false));
-                }
+                AddSubs();
             }
         }
     }
