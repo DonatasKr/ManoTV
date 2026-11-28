@@ -1,6 +1,7 @@
 package lt.manotv.ui
 
 import android.view.KeyEvent as AKey
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,10 +44,20 @@ import kotlinx.coroutines.delay
 fun AppRoot(vm: AppViewModel) {
     val loaded by vm.repo.loaded.collectAsState()
     val busy by vm.repo.busy.collectAsState()
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     Box(
         Modifier
             .fillMaxSize()
             .background(Col.Bg)
+            // Compose for TV BACK mygtuką naudoja fokuso „išėjimui“, todėl perimame jį patys
+            .onKeyEvent { e ->
+                if (e.nativeKeyEvent.keyCode == AKey.KEYCODE_BACK) {
+                    if (e.type == KeyEventType.KeyUp && !e.nativeKeyEvent.isCanceled) backDispatcher?.onBackPressed()
+                    true
+                } else {
+                    false
+                }
+            }
     ) {
         if (!loaded) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -144,17 +144,22 @@ fun ProgrammeList(
     val listState = rememberLazyListState()
     val itemFr = remember { FocusRequester() }
     val dayFr = remember { FocusRequester() }
+    var hasFocus by remember(ch.id) { mutableStateOf(false) }
     LaunchedEffect(list) {
         if (list != null) {
             if (list.isNotEmpty()) listState.scrollToItem(maxOf(0, focusIdx - 1))
             if (initialFocus) {
-                delay(60)
-                if (list.isNotEmpty()) itemFr.tryFocus() else dayFr.tryFocus()
+                repeat(12) {
+                    delay(80)
+                    if (hasFocus) return@LaunchedEffect
+                    if (list.isEmpty()) dayFr.tryFocus()
+                    else if (listState.layoutInfo.visibleItemsInfo.any { it.index == focusIdx }) itemFr.tryFocus()
+                }
             }
         }
     }
 
-    Column(modifier) {
+    Column(modifier.onFocusChanged { hasFocus = it.hasFocus }) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)) {
             Txt(ch.name, size = 22.sp, weight = FontWeight.Bold)
             Spacer(Modifier.width(12.dp))

@@ -498,9 +498,14 @@ private fun ChannelsOverlay(
     val curIdx = list.indexOfFirst { it.key == ctl.channel?.key }.coerceAtLeast(0)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, curIdx - 3))
     val fr = remember { FocusRequester() }
+    var hasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(60)
-        fr.tryFocus()
+        // Laukiam, kol dabartinis kanalas bus išdėstytas, ir fokusuojam (su pakartojimais lėtiems įrenginiams)
+        repeat(12) {
+            delay(80)
+            if (hasFocus) return@LaunchedEffect
+            if (listState.layoutInfo.visibleItemsInfo.any { it.index == curIdx }) fr.tryFocus()
+        }
     }
 
     Row(
@@ -508,6 +513,7 @@ private fun ChannelsOverlay(
             .fillMaxHeight()
             .fillMaxWidth(0.68f)
             .background(Brush.horizontalGradient(0.75f to Color(0xF20A0D14), 1f to Color.Transparent))
+            .onFocusChanged { hasFocus = it.hasFocus }
     ) {
         LazyColumn(
             Modifier
