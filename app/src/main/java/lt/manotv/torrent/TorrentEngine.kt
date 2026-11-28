@@ -295,6 +295,8 @@ class TorrentEngine(private val ctx: Context, private val prefs: Prefs) {
         // Skelbtis visiems trackeriams (ne tik pirmam veikiančiam)
         sp.setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
         sp.setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
+        // TV neturi IPv6 – be jo mažiau nereikalingų užklausų trackeriams
+        sp.setString(settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:6881")
         val s = SessionManager(false)
         s.addListener(alertListener)
         s.start(SessionParams(sp))

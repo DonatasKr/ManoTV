@@ -11,6 +11,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
@@ -24,6 +25,13 @@ object TrackerProxy {
     private val next = AtomicInteger(1)
     @Volatile private var server: ServerSocket? = null
     @Volatile private var port = 0
+    private val client by lazy {
+        Http.client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
 
     @Synchronized
     private fun start() {
@@ -108,14 +116,22 @@ object TrackerProxy {
                 val realKeys = real.substringAfter('?', "").split('&').map { it.substringBefore('=') }.toSet()
                 val rest = parts.filter { !it.startsWith("mtvt=") && it.substringBefore('=') !in realKeys }.joinToString("&")
                 val url = if (rest.isEmpty()) real else real + (if ('?' in real) "&" else "?") + rest
+                val host = try {
+                    java.net.URI(real).host
+                } catch (e: Exception) {
+                    "?"
+                }
+                val t0 = System.currentTimeMillis()
                 try {
                     val req = Request.Builder().url(url).header("User-Agent", ua ?: "libtorrent").build()
-                    Http.client.newCall(req).execute().use { r ->
+                    client.newCall(req).execute().use { r ->
                         val body = r.body?.bytes() ?: ByteArray(0)
+                        Log.w(TorrentEngine.TAG, "tracker proxy $host: HTTP ${r.code}, ${body.size} B, ${System.currentTimeMillis() - t0} ms" +
+                            (if (body.size < 300) " " + String(body, Charsets.ISO_8859_1).filter { it in ' '..'~' } else ""))
                         respond(s, r.code, body)
                     }
                 } catch (e: Exception) {
-                    Log.w(TorrentEngine.TAG, "tracker proxy: ${e.javaClass.simpleName}: ${e.message}")
+                    Log.w(TorrentEngine.TAG, "tracker proxy $host: ${e.javaClass.simpleName}: ${e.message} (${System.currentTimeMillis() - t0} ms)")
                     respond(s, 200, failure("ManoTV: " + (e.message ?: e.javaClass.simpleName)))
                 }
             }
